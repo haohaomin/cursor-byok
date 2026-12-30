@@ -82,10 +82,11 @@ pub(super) fn child_message(
         ..Default::default()
     };
     input.retain_unconfirmed(|_| false);
-    for message in input
+    for (index, message) in input
         .user_message
         .iter_mut()
         .chain(&mut input.prepend_user_messages)
+        .enumerate()
     {
         // Match subagent_input_id on both the question and its notes. Only
         // the comparison copy changes, never the visible checkpoint.
@@ -114,9 +115,12 @@ pub(super) fn child_message(
         if message.sender.as_ref() == Some(&pb::MessageSender::default()) {
             message.sender = None;
         }
+        // Only ordinary prepended bubbles are trimmed by message_body.
+        // The same Blob may also be used verbatim in the question or a notice.
+        let trim_note = index != 0 && message.external_sender().is_none();
         if !message.text.is_empty() {
             let text = message.replay_text();
-            let id = BlobId::digest(text.as_bytes());
+            let mut id = BlobId::digest(text.as_bytes());
             if text.len() != message.text.len() {
                 ids.remember(
                     ReplayFormat::Text,
@@ -124,10 +128,19 @@ pub(super) fn child_message(
                     id.clone(),
                 );
             }
-            message.text_blob_id = (!text.is_empty()).then(|| id.as_bytes().to_vec());
+            let body = if trim_note { text.trim() } else { text };
+            if body.len() != text.len() {
+                let trimmed = BlobId::digest(body.as_bytes());
+                ids.remember(ReplayFormat::NoteText, id, trimmed.clone());
+                id = trimmed;
+            }
+            message.text_blob_id = (!body.is_empty()).then(|| id.as_bytes().to_vec());
             message.text.clear();
         } else if let Some(raw) = message.pending_text_blob() {
-            let id = ids.resolve(ReplayFormat::Text, raw)?;
+            let mut id = ids.resolve(ReplayFormat::Text, raw)?;
+            if trim_note {
+                id = ids.resolve(ReplayFormat::NoteText, id.as_bytes())?;
+            }
             message.text_blob_id = (id != BlobId::digest(b"")).then(|| id.as_bytes().to_vec());
         } else {
             message.text_blob_id = None;
@@ -142,6 +155,15 @@ pub(super) fn child_message(
     let notes = input
         .prepend_user_messages
         .drain(..)
+        // As in user_action_context, a note ID counts only if the note
+        // contributes a body, a hook, or an attachment to this turn.
+        .filter(|note| {
+            note.text_blob_id.is_some()
+                || note.external_sender().is_some()
+                || note.forked_context.is_some()
+                || !note.hook_additional_contexts.is_empty()
+                || note.selected_context.is_some()
+        })
         .map(|note| {
             let digest = BlobId::digest(&note.encode_to_vec());
             (note.message_id, digest)
@@ -592,6 +614,50 @@ mod tests {
         user.forked_context = Some("new branch".into());
         user.subagent_system_reminder = None;
         assert_ne!(key(&user).notes, original.notes);
+    }
+
+    #[test]
+    fn child_retry_trims_ordinary_notes_without_reinterpreting_other_text() {
+        let ids = ReplayBlobIds::default();
+        let key = |user: &pb::UserMessage, notes: &[pb::UserMessage]| {
+            child_message(user, notes, None, &ids).unwrap()
+        };
+        let user = pb::UserMessage::default();
+        let note = |text: &str| pb::UserMessage {
+            message_id: "note".into(),
+            text: text.into(),
+            ..Default::default()
+        };
+        let reference = |text: &str| pb::UserMessage {
+            text_blob_id: Some(BlobId::digest(text.as_bytes()).as_bytes().to_vec()),
+            ..note("")
+        };
+        let empty = key(&user, &[]);
+        let padded = "\u{feff} \n";
+        assert_eq!(empty, key(&user, &[note(padded)]));
+        assert_eq!(empty, key(&user, &[reference(padded)]));
+        assert_ne!(empty, key(&user, &[reference("unknown")]));
+        assert_ne!(empty, key(&reference(padded), &[]));
+        assert_eq!(key(&note(padded), &[]), key(&reference(padded), &[]));
+
+        let plain = key(&user, &[note("content")]);
+        assert_eq!(plain, key(&user, &[note(" content ")]));
+        assert_eq!(plain, key(&user, &[reference(" content ")]));
+        let mut external = note(" content ");
+        external.sender = Some(pb::MessageSender {
+            kind: pb::message_sender::Kind::ProjectTeammate as i32,
+            ..Default::default()
+        });
+        let spaced = key(&user, &[external.clone()]);
+        external.text = "content".into();
+        assert_ne!(spaced, key(&user, &[external]));
+
+        let mut attached = note("");
+        attached.selected_context = Some(pb::SelectedContext {
+            extra_context: vec!["attachment".into()],
+            ..Default::default()
+        });
+        assert_ne!(empty, key(&user, &[attached]));
     }
 
     #[test]

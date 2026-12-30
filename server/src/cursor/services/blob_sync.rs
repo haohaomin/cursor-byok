@@ -30,6 +30,7 @@ pub(in crate::cursor) const MAX_BATCH_BYTES: usize = 4 * 1024 * 1024;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::cursor) enum ReplayFormat {
     Text,
+    NoteText,
     PullRequest,
     Diff,
 }

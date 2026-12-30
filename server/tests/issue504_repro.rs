@@ -335,6 +335,47 @@ async fn child_after_turn_end_ignores_replayed_steer() {
 }
 
 #[tokio::test]
+async fn child_after_turn_end_counts_only_notes_that_reached_the_model() {
+    for (hook, turns) in [(" \u{feff}\n", 1), ("NEW_HOOK_504", 2)] {
+        let provider = fake_provider::FakeProvider::default();
+        provider.push(response("done", None));
+        provider.push(response("next", None));
+        let initial = action("", "RETRY_504");
+        let mut replay = initial.clone();
+        let Some(pb::conversation_action::Action::UserMessageAction(batch)) = &mut replay.action
+        else {
+            unreachable!()
+        };
+        batch.prepend_user_messages.push(pb::UserMessage {
+            message_id: "extra".into(),
+            text: " \n".into(),
+            hook_additional_contexts: vec![pb::HookAdditionalContext {
+                content: hook.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let (_dir, registry, mut client) =
+            setup_run(&provider, initial, Some("generalPurpose".into())).await;
+        client
+            .replay_after_turn_end(pb::AgentClientMessage {
+                message: Some(pb::agent_client_message::Message::ConversationAction(
+                    replay,
+                )),
+            })
+            .await;
+        let requests = provider.requests();
+        let history = &requests.last().unwrap().history;
+        assert!(history.starts_with(&requests[0].history));
+        assert_eq!(requests.len(), turns, "hook={hook:?}");
+        assert_eq!(client.checkpoint.unwrap().turns.len(), turns);
+        let text = serde_json::to_string(history).unwrap();
+        assert_eq!(text.matches("NEW_HOOK_504").count(), turns - 1);
+        registry.shutdown().await;
+    }
+}
+
+#[tokio::test]
 async fn child_after_turn_end_uses_the_same_thread_fork_and_history_as_startup() {
     for (thread, fork, turns) in [
         (" thread ", "", 1),
@@ -383,6 +424,44 @@ async fn child_after_turn_end_uses_the_same_thread_fork_and_history_as_startup()
             .starts_with(&requests[0].history));
         registry.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn child_replay_can_omit_a_blank_note_first_resolved_while_running() {
+    let provider = fake_provider::FakeProvider::default();
+    provider.push_pending();
+    provider.push(response("done", None));
+    provider.push(response("duplicate", None));
+    let (_dir, registry, mut client) = setup_run(
+        &provider,
+        action("kickoff", "KICKOFF_504"),
+        Some("generalPurpose".into()),
+    )
+    .await;
+    client.wait_for_call(&provider).await;
+    let id = registry.store().put_blob(b" \n", &[]).await.unwrap();
+    let mut follow = runtime_user("", "STEER_504");
+    let Some(pb::agent_client_message::Message::ConversationAction(prompt)) = &mut follow.message
+    else {
+        unreachable!()
+    };
+    let Some(pb::conversation_action::Action::UserMessageAction(batch)) = &mut prompt.action else {
+        unreachable!()
+    };
+    batch.prepend_user_messages.push(pb::UserMessage {
+        message_id: "note".into(),
+        text_blob_id: Some(id.as_bytes().to_vec()),
+        ..Default::default()
+    });
+    client.send(follow).await;
+    client
+        .replay_after_turn_end(runtime_user("", "STEER_504"))
+        .await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[1].history.starts_with(&requests[0].history));
+    assert_eq!(client.checkpoint.unwrap().turns.len(), 2);
+    registry.shutdown().await;
 }
 
 #[tokio::test]

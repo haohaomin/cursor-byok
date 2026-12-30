@@ -60,6 +60,11 @@ impl ConversationOutput {
         // still allow a replay to skip all Blob reads.
         let idless = user_message.message_id.is_empty();
         if idless {
+            // A fetched note may be blank after trimming even without a BOM.
+            let referenced_note = action
+                .prepend_user_messages
+                .iter()
+                .any(|note| note.pending_text_blob().is_some());
             self.context
                 .identify_live_subagent_user(
                     user_message,
@@ -70,6 +75,7 @@ impl ConversationOutput {
                 .await?;
             // Remember the delivered notes and newly decoded references.
             if child_input.is_none()
+                || referenced_note
                 || ids.alias_count() != known_aliases
                 || action.prepend_user_messages.len() != submitted_notes
             {
