@@ -295,6 +295,102 @@ fn posix_file_names_with_backslashes_are_not_agents_or_skill_mirrors() {
 }
 
 #[test]
+fn blank_scopes_do_not_override_an_agents_directory_or_change_a_retry() {
+    let make_rule = |scopes: &[&str]| pb::CursorRule {
+        full_path: "/repo/frontend/AGENTS.md".into(),
+        content: "Only for frontend".into(),
+        scoped_to: scopes.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    };
+    let select = |rule| pb::SelectedContext {
+        cursor_rules: vec![pb::SelectedCursorRule { rule: Some(rule) }],
+        ..Default::default()
+    };
+    for (clean, padded, expected) in [
+        (make_rule(&[]), make_rule(&["", "  "]), "/repo/frontend"),
+        (
+            make_rule(&["work tree"]),
+            make_rule(&["", "work tree", "\t"]),
+            "work tree",
+        ),
+    ] {
+        let context = request_context(padded.clone());
+        let projected = context::compile_context(&context, "2026-12-30");
+        assert_eq!(projected.matches("<scope>").count(), 1);
+        assert!(projected.contains(&format!("<scope>{expected}</scope>")));
+        let selected = select(padded);
+        assert_eq!(
+            context::render_selection(&selected, vec![]).unwrap(),
+            projected
+        );
+        assert_eq!(
+            crate::cursor::client_path::selection_key(&selected).as_ref(),
+            &select(clean.clone())
+        );
+        let first = compile_request_context("first", "", &context, &[])
+            .unwrap()
+            .unwrap();
+        assert!(
+            compile_request_context("same", "", &request_context(clean), &[first])
+                .unwrap()
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn blank_scopes_cannot_expose_a_disabled_skill_as_a_global_rule() {
+    for mut rule in [
+        pb::CursorRule {
+            scoped_to: vec![String::new()],
+            ..Default::default()
+        },
+        pb::CursorRule {
+            environments: vec![" ".into()],
+            ..Default::default()
+        },
+        pb::CursorRule {
+            disabled_environments: vec![String::new()],
+            ..Default::default()
+        },
+        pb::CursorRule {
+            r#type: Some(Default::default()),
+            ..Default::default()
+        },
+    ] {
+        let body = "Disabled skill body";
+        rule.content = body.into();
+        let mut request = request_context(rule);
+        request.agent_skills.push(review_skill(body, true));
+        assert!(!context::compile_context(&request, "2026-12-30").contains(body));
+    }
+}
+
+#[test]
+fn selected_skill_retries_ignore_blank_restrictions_and_preserve_real_scopes() {
+    let select = |skill| pb::SelectedContext {
+        selected_skills: vec![skill],
+        ..Default::default()
+    };
+    let mut skill = review_skill("Run checks.", false);
+    skill.scoped_to = vec!["C:/work tree".into()];
+    let clean = select(skill.clone());
+    skill.scoped_to = vec![String::new(), r"c:\work tree".into()];
+    skill.globs.push(" ".into());
+    skill.environments.push("\t".into());
+    skill.disabled_environments.push(String::new());
+    let padded = select(skill);
+    let key = crate::cursor::client_path::selection_key(&padded);
+    assert_eq!(key.as_ref(), &clean);
+    let rendered = context::render_selection(&padded, vec![]).unwrap();
+    assert!(rendered.contains(r"<scope>c:\work tree</scope>"));
+    assert!(!rendered.contains("<glob"));
+    assert!(!rendered.contains("environment>"));
+    assert_eq!(rendered.matches("<scope>").count(), 1);
+    assert_eq!(rendered.matches("Run checks.").count(), 1);
+}
+
+#[test]
 fn globally_delivered_agents_rules_remain_local_to_their_source_directory() {
     use pb::cursor_rule_type::Type;
     let global = pb::CursorRule {
@@ -391,6 +487,15 @@ fn skill_scope_changes_append_context_and_survive_checkpoint_recovery() {
         );
         let rendered = context::compile_context(&context, "2026-12-26");
         assert!(!rendered.contains("internal skill body"));
+        let selected = context::render_selection(
+            &pb::SelectedContext {
+                selected_skills: vec![skill.clone()],
+                ..Default::default()
+            },
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(selected.matches("internal skill body").count(), 1);
         for part in [
             format!("<glob>{}</glob>", skill.globs[0]),
             format!("<scope>{}</scope>", context::xml(&skill.scoped_to[0])),
@@ -401,6 +506,7 @@ fn skill_scope_changes_append_context_and_survive_checkpoint_recovery() {
             ),
         ] {
             assert!(rendered.contains(&part), "{rendered}");
+            assert!(selected.contains(&part), "{selected}");
         }
         let wire = messages::stable_messages("", &history, "test").unwrap();
         let recovered = wire

@@ -1,4 +1,6 @@
 //! Includes generated Cursor protobuf types.
+use std::borrow::Cow;
+
 mod image_rpc;
 pub mod agent {
     #[allow(clippy::large_enum_variant)]
@@ -26,6 +28,67 @@ pub(crate) fn selected_model_id<'a>(
 impl agent::v1::AgentRunRequest {
     pub(crate) fn selected_model_id(&self) -> Option<&str> {
         selected_model_id(self.requested_model.as_ref(), self.model_details.as_ref())
+    }
+}
+
+// Empty restriction entries carry no information. Keep actual paths and
+// environment names verbatim, including spaces inside directory names.
+fn has_blanks(fields: &[&[String]]) -> bool {
+    fields
+        .iter()
+        .any(|items| items.iter().any(|s| s.trim().is_empty()))
+}
+
+impl agent::v1::CursorRule {
+    pub(crate) fn without_empty_restrictions(&self) -> Cow<'_, Self> {
+        let empty_type = self
+            .r#type
+            .as_ref()
+            .is_some_and(|kind| kind.r#type.is_none());
+        if !empty_type
+            && !has_blanks(&[
+                &self.scoped_to,
+                &self.environments,
+                &self.disabled_environments,
+            ])
+        {
+            return Cow::Borrowed(self);
+        }
+        let mut rule = self.clone();
+        if empty_type {
+            rule.r#type = None;
+        }
+        for field in [
+            &mut rule.scoped_to,
+            &mut rule.environments,
+            &mut rule.disabled_environments,
+        ] {
+            field.retain(|s| !s.trim().is_empty());
+        }
+        Cow::Owned(rule)
+    }
+}
+
+impl agent::v1::AgentSkill {
+    pub(crate) fn without_empty_restrictions(&self) -> Cow<'_, Self> {
+        if !has_blanks(&[
+            &self.scoped_to,
+            &self.environments,
+            &self.disabled_environments,
+            &self.globs,
+        ]) {
+            return Cow::Borrowed(self);
+        }
+        let mut skill = self.clone();
+        for field in [
+            &mut skill.scoped_to,
+            &mut skill.environments,
+            &mut skill.disabled_environments,
+            &mut skill.globs,
+        ] {
+            field.retain(|s| !s.trim().is_empty());
+        }
+        Cow::Owned(skill)
     }
 }
 

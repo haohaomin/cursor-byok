@@ -131,25 +131,34 @@ pub(super) fn selection_key(source: &pb::SelectedContext) -> Cow<'_, pb::Selecte
         }
     }
     for (i, skill) in source.selected_skills.iter().enumerate() {
+        let mut normalized = skill.without_empty_restrictions();
         if let Some(path) = changed(&skill.full_path) {
-            key.to_mut().selected_skills[i].full_path = path;
+            normalized.to_mut().full_path = path;
+        }
+        for j in 0..normalized.scoped_to.len() {
+            if let Some(path) = changed(&normalized.scoped_to[j]) {
+                normalized.to_mut().scoped_to[j] = path;
+            }
+        }
+        if let Cow::Owned(skill) = normalized {
+            key.to_mut().selected_skills[i] = skill;
         }
     }
     for (i, selection) in source.cursor_rules.iter().enumerate() {
         let Some(rule) = &selection.rule else {
             continue;
         };
+        let mut normalized = rule.without_empty_restrictions();
         if let Some(path) = changed(&rule.full_path) {
-            if let Some(rule) = &mut key.to_mut().cursor_rules[i].rule {
-                rule.full_path = path;
+            normalized.to_mut().full_path = path;
+        }
+        for j in 0..normalized.scoped_to.len() {
+            if let Some(path) = changed(&normalized.scoped_to[j]) {
+                normalized.to_mut().scoped_to[j] = path;
             }
         }
-        for (j, scope) in rule.scoped_to.iter().enumerate() {
-            if let Some(path) = changed(scope) {
-                if let Some(rule) = &mut key.to_mut().cursor_rules[i].rule {
-                    rule.scoped_to[j] = path;
-                }
-            }
+        if let Cow::Owned(rule) = normalized {
+            key.to_mut().cursor_rules[i].rule = Some(rule);
         }
     }
     key

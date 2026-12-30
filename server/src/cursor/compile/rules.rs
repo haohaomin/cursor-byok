@@ -25,6 +25,7 @@ pub(super) fn workspace(context: &pb::RequestContext, sections: &mut Vec<String>
         .rules
         .iter()
         .chain(&context.non_file_rules)
+        .map(pb::CursorRule::without_empty_restrictions)
         .filter(|rule| !rule.content.trim().is_empty() && !is_skill_rule(rule, &skill_contents))
         .map(|rule| {
             if *rule
@@ -35,7 +36,7 @@ pub(super) fn workspace(context: &pb::RequestContext, sections: &mut Vec<String>
             {
                 ClientRule::Global(neutralize_prompt_body(&rule.content))
             } else {
-                ClientRule::WithMetadata(compile(rule))
+                ClientRule::WithMetadata(compile(&rule))
             }
         })
         .chain(
@@ -165,7 +166,8 @@ fn restrictions(
     }
 }
 
-pub(super) fn skill(skill: &pb::AgentSkill) -> String {
+fn skill_restrictions(skill: &pb::AgentSkill) -> Vec<String> {
+    let skill = skill.without_empty_restrictions();
     let mut lines = Vec::new();
     if !skill.globs.is_empty() {
         globs(&mut lines, &skill.globs);
@@ -176,6 +178,22 @@ pub(super) fn skill(skill: &pb::AgentSkill) -> String {
         &skill.environments,
         &skill.disabled_environments,
     );
+    lines
+}
+
+// Explicitly attached skills include their body. They still apply only in
+// the locations and environments declared by the client.
+pub(super) fn selected_skill(skill: &pb::AgentSkill) -> String {
+    let mut lines = vec![format!("<skill path=\"{}\">", xml(&skill.full_path))];
+    lines.extend(skill_restrictions(skill));
+    lines.push(neutralize_prompt_body(&skill.description));
+    lines.push(neutralize_prompt_body(&skill.content));
+    lines.push("</skill>".into());
+    lines.join("\n")
+}
+
+pub(super) fn skill(skill: &pb::AgentSkill) -> String {
+    let lines = skill_restrictions(skill);
     let mut content = xml(&skill.description);
     if !lines.is_empty() {
         content = format!(

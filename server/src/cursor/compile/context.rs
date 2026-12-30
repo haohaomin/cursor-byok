@@ -602,7 +602,7 @@ pub(super) fn render_selection(
             .cursor_rules
             .iter()
             .filter_map(|value| value.rule.as_ref())
-            .map(rules::compile)
+            .map(|rule| rules::compile(&rule.without_empty_restrictions()))
             .collect(),
     ));
     sections.extend(selected.cursor_commands.iter().map(|value| {
@@ -619,14 +619,7 @@ pub(super) fn render_selection(
             .filter(|agent| !agent.name.trim().is_empty())
             .map(|agent| format!("<selected_subagent name=\"{}\"/>", xml(&agent.name))),
     );
-    sections.extend(selected.selected_skills.iter().map(|value| {
-        format!(
-            "<skill path=\"{}\">\n{}\n{}\n</skill>",
-            xml(&value.full_path),
-            neutralize_prompt_body(&value.description),
-            neutralize_prompt_body(&value.content)
-        )
-    }));
+    sections.extend(selected.selected_skills.iter().map(rules::selected_skill));
     sections.extend(selected.external_links.iter().map(|value| {
         format!(
             "External link: {}{}",
