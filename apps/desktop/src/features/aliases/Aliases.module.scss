@@ -6,10 +6,13 @@
 .name { flex: 1; min-width: 80px; overflow-wrap: anywhere; }
 .help, .card small, .editor small, .summary { color: var(--vscode-descriptionForeground); font-size: type.$font-size-xs; }
 .help p, .summary { margin: 0; overflow-wrap: anywhere; }
+.description { overflow-wrap: anywhere; }
 .deleteError { overflow-wrap: anywhere; }
 .editor { flex: 1 1 auto; }
 .editor > :not(.targets) { flex-shrink: 0; }
 .fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.nameField { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.editor .nameError { color: var(--vscode-errorForeground, #f48771); overflow-wrap: anywhere; }
 .targets { height: 220px; min-height: 70px; flex: 1 1 220px; }
 .target { height: 48px; border-bottom: 1px solid var(--vscode-sideBar-border); }
 .target[draggable="true"] { cursor: grab; }

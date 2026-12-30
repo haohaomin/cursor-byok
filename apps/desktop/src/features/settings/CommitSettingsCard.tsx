@@ -6,7 +6,8 @@ import { useI18n } from "../../i18n/store";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { Modal } from "../../shared/ui/Modal";
-import { ModelSelect, type ModelSelectOption } from "../../shared/ui/ModelSelect";
+import { ModelSelect } from "../../shared/ui/ModelSelect";
+import { distinguishCommitModelChoices, type CommitModelOption } from "./commitModelChoiceIdentity";
 import { claudeIcon, flatColorOrganizationIcon, openAiIcon } from "../../shared/ui/icons";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
@@ -24,15 +25,18 @@ export function CommitSettingsCard() {
   const { locale } = useI18n();
   const message = useMessage();
   const [view, setView] = useState<CommitSettingsView | null>(null);
+  const confirmedView = useRef<CommitSettingsView | null>(null);
   const [loadPhase, setLoadPhase] = useState<"loading" | "ready" | "failed">("loading");
   const [readAttempt, setReadAttempt] = useState(0);
   const retryingRead = useRef(false);
-  const [modelDraft, setModelDraft] = useState("");
+  // undefined is the ordinary clean editor; an explicit empty string is Direct.
+  const [modelDraft, setModelDraft] = useState<string | undefined>(undefined);
   const [editing, setEditing] = useState(false);
   const [savingModel, setSavingModel] = useState(false);
   const [promptOpen, setPromptOpen] = useState(false);
-  // null keeps the localized built-in prompt dynamic; a string is an explicit draft.
-  const [promptDraft, setPromptDraft] = useState<string | null>(null);
+  // Undefined follows the confirmed prompt; null explicitly restores the
+  // dynamic built-in prompt, and a string is an explicit typed draft.
+  const [promptDraft, setPromptDraft] = useState<string | null | undefined>(undefined);
   const [savingPrompt, setSavingPrompt] = useState(false);
   const saveRequest = useRef<Promise<CommitSettingsView> | null>(null);
   const localeSyncRequest = useRef<Promise<CommitSettingsView> | null>(null);
@@ -57,6 +61,7 @@ export function CommitSettingsCard() {
         const loaded = await api.commitSettings(locale);
         if (!current()) return;
         didLoad = true;
+        confirmedView.current = loaded;
         setView(loaded);
         setLoadPhase("ready");
         const promptLocale = commitPromptLocale(locale);
@@ -65,7 +70,10 @@ export function CommitSettingsCard() {
           localeSyncRequest.current = request;
           try {
             const saved = await request;
-            if (current()) setView(saved);
+            if (current()) {
+              confirmedView.current = saved;
+              setView(saved);
+            }
           } finally {
             if (localeSyncRequest.current === request) localeSyncRequest.current = null;
           }
@@ -92,8 +100,8 @@ export function CommitSettingsCard() {
   };
 
   const modelOptions = useMemo(() => {
-    const options: ModelSelectOption[] = [{ value: "", label: t("直连"), group: "Cursor" }];
-    for (const model of models) {
+    const options: CommitModelOption[] = [{ value: "", label: t("直连"), group: "Cursor" }];
+    for (const [index, model] of models.entries()) {
       options.push({
         value: model.model_hash,
         label: model.display_name && model.display_name !== model.model_id
@@ -101,6 +109,7 @@ export function CommitSettingsCard() {
           : model.display_name || model.model_id,
         group: modelProviderName(model),
         icon: model.type === "anthropic" ? claudeIcon : openAiIcon,
+        cataloguePosition: index + 1,
       });
     }
     for (const plugin of plugins) {
@@ -128,13 +137,14 @@ export function CommitSettingsCard() {
         options.push({ value: alias.id, label: alias.display_name, group: t("模型组"), icon: flatColorOrganizationIcon });
       }
     }
-    return options;
+    return distinguishCommitModelChoices(options);
   }, [locale, models, plugins, aliases]);
 
   const unavailableLabel = t("模型不可用");
-  const draftUnavailable = !modelOptions.some((option) => option.value === modelDraft);
+  const currentModelDraft = modelDraft ?? view?.model_id ?? "";
+  const draftUnavailable = !modelOptions.some((option) => option.value === currentModelDraft);
   const draftOptions = draftUnavailable
-    ? [...modelOptions, { value: modelDraft, label: unavailableLabel, group: "Cursor" }]
+    ? [...modelOptions, { value: currentModelDraft, label: unavailableLabel, group: "Cursor" }]
     : modelOptions;
 
   const persist = useCallback(async (patch: CommitSettingsPatch) => {
@@ -151,6 +161,7 @@ export function CommitSettingsCard() {
       const saved = await request;
       // A read that began before this confirmed write must not undo its result.
       saveRevision.current += 1;
+      confirmedView.current = saved;
       setView(saved);
       return saved;
     } finally {
@@ -160,22 +171,25 @@ export function CommitSettingsCard() {
 
   const editModel = useCallback(() => {
     if (!view) return;
-    setModelDraft(view.model_id);
+    setModelDraft(undefined);
     setEditing(true);
   }, [view]);
 
   const cancelModelEdit = useCallback(() => {
-    setModelDraft(view?.model_id ?? "");
+    setModelDraft(undefined);
     setEditing(false);
-  }, [view]);
+  }, []);
 
   const saveModel = useCallback(async () => {
-    if (!view || draftUnavailable) return;
+    const confirmed = confirmedView.current;
+    if (!view || !confirmed) return;
+    const selected = modelDraft ?? confirmed.model_id;
+    if (!modelOptions.some((option) => option.value === selected)) return;
     setSavingModel(true);
     try {
-      const saved = await persist({ model_id: modelDraft });
+      const saved = await persist({ model_id: selected });
       if (saved) {
-        setModelDraft(saved.model_id);
+        setModelDraft(undefined);
         setEditing(false);
       }
     } catch (cause) {
@@ -188,20 +202,24 @@ export function CommitSettingsCard() {
     } finally {
       setSavingModel(false);
     }
-  }, [draftUnavailable, modelDraft, view, persist, message]);
+  }, [modelDraft, modelOptions, view, persist, message]);
 
   const openPrompt = useCallback(() => {
     if (!pageActive || !view) return;
-    setPromptDraft(view.prompt || null);
+    setPromptDraft(undefined);
     setPromptOpen(true);
   }, [pageActive, view]);
 
   const savePrompt = useCallback(async () => {
-    if (!pageActive || !view) return;
+    const confirmed = confirmedView.current;
+    if (!pageActive || !view || !confirmed) return;
+    // A clean editor uses the latest locally confirmed authority, even if
+    // React has not yet rendered that receipt. Explicit edits keep their intent.
+    const prompt = promptDraft === undefined ? confirmed.prompt : (promptDraft ?? "");
     setSavingPrompt(true);
     try {
       const saved = await persist({
-        prompt: promptDraft?.trim() ?? "",
+        prompt: prompt.trim(),
         prompt_locale: commitPromptLocale(locale),
       });
       if (saved) {
@@ -247,10 +265,10 @@ export function CommitSettingsCard() {
             <div className={styles.details}>
               <strong>{t("生成模型")}</strong>
             </div>
-            {editing ? <div className={styles.select}>
+            {editing ? <div className={styles.select} data-model-choice-prefixed={Boolean(modelOptions.find(option => option.value === modelDraft)?.identityPrefix) || undefined}>
               <ModelSelect
                 mode="single"
-                value={modelDraft}
+                value={currentModelDraft}
                 options={draftOptions}
                 disabled={savingModel}
                 label={t("生成模型")}
@@ -279,7 +297,7 @@ export function CommitSettingsCard() {
       >
         <textarea
           className={styles.promptEditor}
-          value={promptDraft ?? view?.default_prompt ?? ""}
+          value={(promptDraft === undefined ? (view?.prompt || null) : promptDraft) ?? view?.default_prompt ?? ""}
           disabled={savingPrompt}
           spellCheck={false}
           aria-label={t("提交信息提示词")}

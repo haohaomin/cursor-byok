@@ -27,6 +27,10 @@
   width: min(320px, 50%);
 }
 
+.select[data-model-choice-prefixed] button[aria-haspopup="listbox"] > span:nth-of-type(2) {
+  text-align: left;
+}
+
 .value {
   min-width: 0;
   max-width: 70%;

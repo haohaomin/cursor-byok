@@ -149,8 +149,8 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 77,
-          "column": 149
+          "line": 105,
+          "column": 181
         },
         {
           "file": "features/mcp/BackendEditor.tsx",
@@ -174,7 +174,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 237,
+          "line": 255,
           "column": 10
         },
         {
@@ -184,7 +184,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 121,
+          "line": 199,
           "column": 100
         },
         {
@@ -211,7 +211,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 285,
+          "line": 303,
           "column": 23
         }
       ]
@@ -534,12 +534,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 58,
+          "line": 109,
           "column": 42
         },
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 58,
+          "line": 109,
           "column": 78
         }
       ]
@@ -748,12 +748,17 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 133,
+          "line": 211,
           "column": 33
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 221,
+          "line": 212,
+          "column": 44
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 270,
           "column": 24
         }
       ]
@@ -1186,12 +1191,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 234,
+          "line": 252,
           "column": 10
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 266,
+          "line": 284,
           "column": 16
         }
       ]
@@ -1269,7 +1274,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 60,
+          "line": 111,
           "column": 27
         },
         {
@@ -1382,7 +1387,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 90,
+          "line": 119,
           "column": 25
         },
         {
@@ -1402,7 +1407,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 128,
+          "line": 137,
           "column": 75
         },
         {
@@ -1453,7 +1458,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 197,
+          "line": 252,
           "column": 50
         }
       ]
@@ -1562,7 +1567,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 67,
+          "line": 95,
           "column": 9
         }
       ]
@@ -1574,7 +1579,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 195,
+          "line": 250,
           "column": 45
         }
       ]
@@ -1656,12 +1661,12 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 177,
+          "line": 231,
           "column": 25
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 239,
+          "line": 288,
           "column": 25
         }
       ]
@@ -2021,12 +2026,12 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 225,
+          "line": 243,
           "column": 78
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 273,
+          "line": 291,
           "column": 21
         },
         {
@@ -2036,7 +2041,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 115,
+          "line": 193,
           "column": 64
         },
         {
@@ -2269,7 +2274,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 81,
+          "line": 109,
           "column": 144
         },
         {
@@ -2362,12 +2367,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 59,
+          "line": 110,
           "column": 42
         },
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 59,
+          "line": 110,
           "column": 81
         }
       ]
@@ -2497,7 +2502,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasSettingsEditor.tsx",
-          "line": 39,
+          "line": 40,
           "column": 15
         }
       ]
@@ -2821,12 +2826,17 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 163,
+          "line": 223,
           "column": 33
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 233,
+          "line": 224,
+          "column": 44
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 282,
           "column": 24
         }
       ]
@@ -2932,7 +2942,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasSettingsEditor.tsx",
-          "line": 17,
+          "line": 18,
           "column": 25
         }
       ]
@@ -2956,8 +2966,8 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 89,
-          "column": 406
+          "line": 118,
+          "column": 432
         }
       ]
     },
@@ -3089,7 +3099,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 56,
+          "line": 107,
           "column": 25
         }
       ]
@@ -3257,8 +3267,18 @@
       "refs": [
         {
           "file": "features/settings/pricingDrafts.ts",
-          "line": 30,
+          "line": 34,
           "column": 62
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 216,
+          "column": 78
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 251,
+          "column": 55
         }
       ]
     },
@@ -3388,12 +3408,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 69,
+          "line": 97,
           "column": 22
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 71,
+          "line": 99,
           "column": 80
         },
         {
@@ -3428,7 +3448,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 222,
+          "line": 240,
           "column": 45
         },
         {
@@ -3463,7 +3483,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 129,
+          "line": 207,
           "column": 40
         },
         {
@@ -3525,7 +3545,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 129,
+          "line": 207,
           "column": 52
         },
         {
@@ -3571,7 +3591,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 80,
+          "line": 108,
           "column": 286
         },
         {
@@ -3945,12 +3965,17 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 143,
+          "line": 215,
           "column": 33
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 225,
+          "line": 216,
+          "column": 44
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 274,
           "column": 24
         }
       ]
@@ -3974,7 +3999,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 244,
+          "line": 262,
           "column": 26
         }
       ]
@@ -4010,7 +4035,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 91,
+          "line": 169,
           "column": 15
         }
       ]
@@ -4215,7 +4240,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 191,
+          "line": 246,
           "column": 23
         }
       ]
@@ -4371,7 +4396,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 198,
+          "line": 253,
           "column": 51
         }
       ]
@@ -4383,7 +4408,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasSettingsEditor.tsx",
-          "line": 18,
+          "line": 19,
           "column": 24
         }
       ]
@@ -4407,8 +4432,18 @@
       "refs": [
         {
           "file": "features/settings/pricingDrafts.ts",
-          "line": 29,
+          "line": 33,
           "column": 60
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 212,
+          "column": 78
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 250,
+          "column": 54
         }
       ]
     },
@@ -4510,7 +4545,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 183,
+          "line": 197,
           "column": 17
         }
       ]
@@ -4769,7 +4804,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasSettingsEditor.tsx",
-          "line": 43,
+          "line": 44,
           "column": 17
         }
       ]
@@ -4812,7 +4847,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 127,
+          "line": 205,
           "column": 17
         }
       ]
@@ -4865,18 +4900,18 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 70,
+          "line": 98,
           "column": 102
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 89,
-          "column": 135
+          "line": 117,
+          "column": 319
         },
         {
           "file": "features/aliases/AliasSettingsEditor.tsx",
-          "line": 37,
-          "column": 38
+          "line": 38,
+          "column": 86
         }
       ]
     },
@@ -4940,7 +4975,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 80,
+          "line": 108,
           "column": 298
         },
         {
@@ -5003,17 +5038,17 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 70,
+          "line": 98,
           "column": 117
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 72,
+          "line": 100,
           "column": 84
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 83,
+          "line": 111,
           "column": 143
         },
         {
@@ -5088,7 +5123,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 222,
+          "line": 240,
           "column": 32
         },
         {
@@ -5192,7 +5227,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 85,
+          "line": 113,
           "column": 182
         }
       ]
@@ -5341,7 +5376,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 61,
+          "line": 112,
           "column": 15
         }
       ]
@@ -5374,6 +5409,18 @@
           "file": "features/models/SystemPromptField.tsx",
           "line": 36,
           "column": 75
+        }
+      ]
+    },
+    "75c430a38da4c97f": {
+      "source": "模型组名称最多包含 128 个字符。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 106,
+          "column": 90
         }
       ]
     },
@@ -5485,17 +5532,17 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 57,
+          "line": 108,
           "column": 42
         },
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 57,
+          "line": 108,
           "column": 75
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 76,
+          "line": 104,
           "column": 22
         }
       ]
@@ -5519,12 +5566,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 71,
+          "line": 99,
           "column": 66
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 72,
+          "line": 100,
           "column": 70
         },
         {
@@ -5914,7 +5961,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 179,
+          "line": 233,
           "column": 49
         }
       ]
@@ -5926,7 +5973,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasSettingsEditor.tsx",
-          "line": 20,
+          "line": 21,
           "column": 30
         }
       ]
@@ -6025,7 +6072,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasSettingsEditor.tsx",
-          "line": 21,
+          "line": 22,
           "column": 34
         }
       ]
@@ -6719,13 +6766,28 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 60,
+          "line": 111,
           "column": 50
         },
         {
           "file": "features/models/channels/useChannelControls.tsx",
           "line": 186,
           "column": 90
+        }
+      ]
+    },
+    "9c27946dd3e9342c": {
+      "source": "{name} · 模型 #{number}",
+      "kind": "template",
+      "placeholders": [
+        "name",
+        "number"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 83,
+          "column": 46
         }
       ]
     },
@@ -6794,8 +6856,8 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 55,
-          "column": 56
+          "line": 105,
+          "column": 90
         }
       ]
     },
@@ -6986,8 +7048,18 @@
       "refs": [
         {
           "file": "features/settings/pricingDrafts.ts",
-          "line": 31,
+          "line": 35,
           "column": 70
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 220,
+          "column": 80
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 252,
+          "column": 61
         }
       ]
     },
@@ -7114,12 +7186,12 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 227,
+          "line": 245,
           "column": 36
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 272,
+          "line": 290,
           "column": 22
         },
         {
@@ -7139,7 +7211,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 117,
+          "line": 195,
           "column": 31
         },
         {
@@ -7264,7 +7336,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 65,
+          "line": 116,
           "column": 26
         }
       ]
@@ -7776,7 +7848,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 95,
+          "line": 103,
           "column": 63
         },
         {
@@ -7844,8 +7916,8 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 52,
-          "column": 38
+          "line": 101,
+          "column": 69
         }
       ]
     },
@@ -8167,7 +8239,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 232,
+          "line": 250,
           "column": 85
         },
         {
@@ -8274,12 +8346,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 276,
+          "line": 294,
           "column": 14
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 114,
+          "line": 192,
           "column": 72
         }
       ]
@@ -8639,7 +8711,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 93,
+          "line": 122,
           "column": 68
         }
       ]
@@ -9412,7 +9484,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 209,
+          "line": 227,
           "column": 17
         }
       ]
@@ -9566,7 +9638,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 69,
+          "line": 97,
           "column": 102
         }
       ]
@@ -9766,7 +9838,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 134,
+          "line": 143,
           "column": 28
         }
       ]
@@ -9903,12 +9975,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 248,
+          "line": 266,
           "column": 24
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 256,
+          "line": 274,
           "column": 24
         }
       ]
@@ -9920,12 +9992,12 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 176,
+          "line": 230,
           "column": 26
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 238,
+          "line": 287,
           "column": 26
         }
       ]
@@ -10140,12 +10212,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 67,
+          "line": 118,
           "column": 117
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 79,
+          "line": 107,
           "column": 100
         }
       ]
@@ -10393,8 +10465,13 @@
       "refs": [
         {
           "file": "features/settings/pricingDrafts.ts",
-          "line": 22,
+          "line": 26,
           "column": 21
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 116,
+          "column": 68
         }
       ]
     },
@@ -10525,12 +10602,17 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 153,
+          "line": 219,
           "column": 33
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 229,
+          "line": 220,
+          "column": 44
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 278,
           "column": 24
         }
       ]
@@ -10556,7 +10638,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasSettingsEditor.tsx",
-          "line": 19,
+          "line": 20,
           "column": 28
         }
       ]
@@ -10582,7 +10664,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 241,
+          "line": 290,
           "column": 52
         }
       ]
@@ -10606,7 +10688,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 62,
+          "line": 113,
           "column": 119
         }
       ]
@@ -10656,8 +10738,18 @@
       "refs": [
         {
           "file": "features/settings/pricingDrafts.ts",
-          "line": 32,
+          "line": 36,
           "column": 72
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 224,
+          "column": 80
+        },
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 253,
+          "column": 62
         }
       ]
     },
@@ -10842,12 +10934,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 66,
+          "line": 117,
           "column": 94
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 78,
+          "line": 106,
           "column": 77
         }
       ]
@@ -11003,7 +11095,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 196,
+          "line": 251,
           "column": 46
         }
       ]
@@ -11259,7 +11351,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 125,
+          "line": 203,
           "column": 24
         }
       ]
@@ -11334,7 +11426,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 227,
+          "line": 245,
           "column": 24
         },
         {
@@ -11354,7 +11446,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 117,
+          "line": 195,
           "column": 19
         },
         {

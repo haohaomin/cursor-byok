@@ -76,6 +76,11 @@
   gap: 20px;
 }
 
+.qualifiedModelName {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .control {
   width: min(320px, 50%);
 }
@@ -108,4 +113,9 @@
 @media (max-width: 680px) {
   .control { width: 68%; }
   .modelFields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.priceError {
+  color: var(--vscode-errorForeground);
+  overflow-wrap: anywhere;
 }

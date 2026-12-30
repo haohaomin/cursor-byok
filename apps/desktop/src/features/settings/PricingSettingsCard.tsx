@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { Model, ModelTokenPricing, TokenPricingSettings } from "../../shared/api";
 import { appStore, DEFAULT_TOKEN_PRICING, useAppStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
-import { modelOverrides, overrideDrafts, rebasePricingDraft, toDraft, toSettings, type PricingDraft, type PricingDraftSnapshot } from "./pricingDrafts";
+import { isValidPrice, modelOverrides, overrideDrafts, rebasePricingDraft, toDraft, toSettings, type PricingDraft, type PricingDraftSnapshot } from "./pricingDrafts";
 import styles from "./PricingSettingsCard.module.scss";
 
 type ModelPricingRow = {
@@ -34,10 +34,87 @@ function modelPricingRows(saved: Pick<ModelTokenPricing, "model_hash">[], models
   return rows;
 }
 
+function modelPricingRowLabels(rows: ModelPricingRow[], models: Model[]) {
+  const normalize = (value: string) => value.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
+  const names = new Map<string, number>();
+  const ids = new Map<string, number>();
+  const publicIdKey = (row: ModelPricingRow) => JSON.stringify([normalize(row.display_name), normalize(row.model_id)]);
+  for (const row of rows) {
+    const name = normalize(row.display_name);
+    names.set(name, (names.get(name) ?? 0) + 1);
+    const key = publicIdKey(row);
+    ids.set(key, (ids.get(key) ?? 0) + 1);
+  }
+
+  const labels = new Map(rows.map(row => [row.model_hash, row.display_name]));
+  // Reserve all original names, including uniquely named rows that happen to
+  // look like a qualified label. Never rename those rows to resolve a collision.
+  const used = new Set(names.keys());
+  const unique = (row: ModelPricingRow) => names.get(normalize(row.display_name)) === 1;
+  if (rows.every(unique)) return labels;
+  const hashes = rows.map(row => normalize(row.model_hash));
+  const credentials = models.flatMap(model => [model.api_key, model.base_url]).filter(Boolean);
+  const readablePublicId = (id: string) =>
+    id.length > 0 && id.length <= 96 &&
+    /^[\p{L}\p{N}][\p{L}\p{N}._/+:@-]*$/u.test(id) &&
+    !id.includes("://") && !/^www\./i.test(id) && !/^[0-9a-f]{16}$/i.test(id) &&
+    !hashes.some(hash => hash && normalize(id).includes(hash)) &&
+    !credentials.some(value => id.includes(value));
+
+  // Public model ID is an existing user-facing model field, not an API key,
+  // URL, private hash, header, or internal provider identity. Prefer it only
+  // when readable and distinguishing within this same-name group.
+  for (const row of rows) {
+    if (unique(row) || ids.get(publicIdKey(row)) !== 1) continue;
+    const id = row.model_id.trim();
+    if (!readablePublicId(id)) continue;
+    const label = `${row.display_name} · ${id}`;
+    const key = normalize(label);
+    if (used.has(key)) continue;
+    labels.set(row.model_hash, label);
+    used.add(key);
+  }
+
+  // Use the current displayed catalogue order for a persistent visible local
+  // ordinal. Do not derive its text from the model hash (which contains
+  // key-derived data). The same label is rendered in both summary and editor.
+  for (const [index, row] of rows.entries()) {
+    if (unique(row) || labels.get(row.model_hash) !== row.display_name) continue;
+    const ordinalLabel = (number: number) => t("{name} · 模型 #{number}", { name: row.display_name, number });
+    let number = index + 1;
+    let label = ordinalLabel(number);
+    while (used.has(normalize(label))) {
+      number += rows.length;
+      label = ordinalLabel(number);
+    }
+    labels.set(row.model_hash, label);
+    used.add(normalize(label));
+  }
+  return labels;
+}
+
 const PRICE_FIELDS = Object.keys(DEFAULT_TOKEN_PRICING) as Array<keyof TokenPricingSettings>;
 
 function hasPriceValues(rates: TokenPricingSettings | null | undefined) {
   return rates != null && PRICE_FIELDS.every((key) => Number.isFinite(rates[key]));
+}
+
+function PricingNumberInput({ label, validationLabel, value, disabled, validate = true, onChange }: {
+  label: string;
+  validationLabel: string;
+  value: string;
+  disabled: boolean;
+  validate?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const errorId = useId();
+  const invalid = validate && !isValidPrice(value);
+  return <>
+    <TextInput type="number" min={0} step="any" disabled={disabled} value={value}
+      aria-label={label} aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined}
+      onChange={event => onChange(event.target.value)} />
+    {invalid && <small id={errorId} className={styles.priceError}>{t("{label}必须是非负数", { label: validationLabel })}</small>}
+  </>;
 }
 
 export function PricingSettingsCard() {
@@ -59,6 +136,7 @@ export function PricingSettingsCard() {
   const modelRows = pricingReady ? modelPricingRows([
     ...modelPricing, ...Object.keys(modelDrafts).map(model_hash => ({ model_hash })),
   ], models) : [];
+  const modelRowLabels = modelPricingRowLabels(modelRows, models);
 
   const edit = () => {
     if (pricingReady) setEditor({ base: confirmed, draft: confirmed });
@@ -131,44 +209,20 @@ export function PricingSettingsCard() {
           <>
             <div className={styles.customFields}>
               <FormField label={t("输入价格（$/1M）")}>
-                <TextInput
-                  type="number"
-                  disabled={saving}
-                  min={0}
-                  step="any"
-                  value={draft.input_per_million}
-                  onChange={(event) => changeGlobal("input_per_million", event.target.value)}
-                />
+                <PricingNumberInput label={t("输入价格（$/1M）")} validationLabel={t("输入价格")} disabled={saving}
+                  value={draft.input_per_million} onChange={value => changeGlobal("input_per_million", value)} />
               </FormField>
               <FormField label={t("输出价格（$/1M）")}>
-                <TextInput
-                  type="number"
-                  disabled={saving}
-                  min={0}
-                  step="any"
-                  value={draft.output_per_million}
-                  onChange={(event) => changeGlobal("output_per_million", event.target.value)}
-                />
+                <PricingNumberInput label={t("输出价格（$/1M）")} validationLabel={t("输出价格")} disabled={saving}
+                  value={draft.output_per_million} onChange={value => changeGlobal("output_per_million", value)} />
               </FormField>
               <FormField label={t("缓存读取价格（$/1M）")}>
-                <TextInput
-                  type="number"
-                  disabled={saving}
-                  min={0}
-                  step="any"
-                  value={draft.cache_read_per_million}
-                  onChange={(event) => changeGlobal("cache_read_per_million", event.target.value)}
-                />
+                <PricingNumberInput label={t("缓存读取价格（$/1M）")} validationLabel={t("缓存读取价格")} disabled={saving}
+                  value={draft.cache_read_per_million} onChange={value => changeGlobal("cache_read_per_million", value)} />
               </FormField>
               <FormField label={t("缓存写入价格（$/1M）")}>
-                <TextInput
-                  type="number"
-                  disabled={saving}
-                  min={0}
-                  step="any"
-                  value={draft.cache_write_per_million}
-                  onChange={(event) => changeGlobal("cache_write_per_million", event.target.value)}
-                />
+                <PricingNumberInput label={t("缓存写入价格（$/1M）")} validationLabel={t("缓存写入价格")} disabled={saving}
+                  value={draft.cache_write_per_million} onChange={value => changeGlobal("cache_write_per_million", value)} />
               </FormField>
             </div>
             <div className={styles.modelSection}>
@@ -179,9 +233,10 @@ export function PricingSettingsCard() {
               {modelRows.length === 0 ? <small>{t("暂无已配置模型")}</small> : modelRows.map((row) => {
                 const explicit = Object.hasOwn(modelDrafts, row.model_hash);
                 const rowDraft = explicit ? modelDrafts[row.model_hash] : draft;
-                return <div className={styles.modelRow} key={row.model_hash} role="group" aria-label={row.display_name}>
+                const rowLabel = modelRowLabels.get(row.model_hash) ?? row.display_name;
+                return <div className={styles.modelRow} key={row.model_hash} role="group" aria-label={rowLabel}>
                   <div className={styles.modelIdentity}>
-                    <strong title={row.model_id}>{row.display_name}</strong>
+                    <strong title={row.model_id}>{rowLabel}</strong>
                     <code>{row.model_hash}</code>
                     {explicit && <Button
                       className={styles.useGlobalPrice}
@@ -192,22 +247,16 @@ export function PricingSettingsCard() {
                   </div>
                   <div className={styles.modelFields}>
                     {[
-                      ["input_per_million", t("输入")],
-                      ["output_per_million", t("输出")],
-                      ["cache_read_per_million", t("缓存读取")],
-                      ["cache_write_per_million", t("缓存写入")],
-                    ].map(([key, label]) => {
+                      ["input_per_million", t("输入"), t("输入价格")],
+                      ["output_per_million", t("输出"), t("输出价格")],
+                      ["cache_read_per_million", t("缓存读取"), t("缓存读取价格")],
+                      ["cache_write_per_million", t("缓存写入"), t("缓存写入价格")],
+                    ].map(([key, label, validationLabel]) => {
                       const field = key as keyof PricingDraft;
                       return <label className={styles.modelField} key={key}>
                         <span>{label}</span>
-                        <TextInput
-                          type="number"
-                          disabled={saving}
-                          min={0}
-                          step="any"
-                          value={rowDraft[field]}
-                          onChange={(event) => changeModel(row.model_hash, field, event.target.value)}
-                        />
+                        <PricingNumberInput label={label} validationLabel={validationLabel} disabled={saving} validate={explicit}
+                          value={rowDraft[field]} onChange={value => changeModel(row.model_hash, field, value)} />
                       </label>;
                     })}
                   </div>
@@ -240,8 +289,9 @@ export function PricingSettingsCard() {
               </div>
               {modelPricing.length === 0 ? <small>{t("暂无模型级覆盖")}</small> : modelPricing.map((entry) => {
                 const row = modelRows.find((candidate) => candidate.model_hash === entry.model_hash);
+                const rowLabel = modelRowLabels.get(entry.model_hash) ?? row?.display_name ?? entry.model_hash;
                 return <div className={styles.row} key={entry.model_hash}>
-                  <strong title={row?.model_id}>{row?.display_name ?? entry.model_hash}</strong>
+                  <strong title={row?.model_id} className={row && rowLabel !== row.display_name ? styles.qualifiedModelName : undefined}>{rowLabel}</strong>
                   <span className={styles.value} title={entry.model_hash}>
                     ${entry.input_per_million} / ${entry.output_per_million} / ${entry.cache_read_per_million} / ${entry.cache_write_per_million}
                   </span>
