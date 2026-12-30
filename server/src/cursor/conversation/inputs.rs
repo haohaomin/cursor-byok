@@ -2,7 +2,7 @@
 use crate::{
     cursor::{
         checkpoint::SavedInputs,
-        compile::RuntimeAction,
+        compile::{normalize_replay_hooks, RuntimeAction},
         protocol::{events, input_ids, proto::agent::v1 as pb},
         services::blob_sync::{ReplayBlobIds, ReplayFormat},
         transport::TransportHandle,
@@ -71,12 +71,6 @@ pub(super) fn child_message(
 ) -> Option<ChildInput> {
     let mut user = user.clone();
     user.message_id.clear();
-    // Match subagent_input_id without rewriting the checkpoint or the
-    // original user message that Cursor displays.
-    user.thread_id = user.replay_thread().map(str::to_owned);
-    if user.replay_fork().is_none() {
-        user.forked_context = None;
-    }
     let messages: Vec<_> = input_ids::trailing_messages(trailing).cloned().collect();
     let mut input = pb::UserMessageAction {
         user_message: Some(user),
@@ -93,6 +87,13 @@ pub(super) fn child_message(
         .iter_mut()
         .chain(&mut input.prepend_user_messages)
     {
+        // Match subagent_input_id on both the question and its notes. Only
+        // the comparison copy changes, never the visible checkpoint.
+        message.thread_id = message.replay_thread().map(str::to_owned);
+        if message.replay_fork().is_none() {
+            message.forked_context = None;
+        }
+        normalize_replay_hooks(&mut message.hook_additional_contexts);
         message.rich_text = None;
         message.rich_text_blob_id = None;
         // A committed injection is marked as a steer for the Cursor UI.
@@ -101,12 +102,13 @@ pub(super) fn child_message(
         if message.is_simulated_msg == Some(false) {
             message.is_simulated_msg = None;
         }
-        for id in [
+        for field in [
             &mut message.sent_by_agent_id,
             &mut message.prompt_reference_id,
+            &mut message.subagent_system_reminder,
         ] {
-            if id.as_deref() == Some("") {
-                *id = None;
+            if field.as_deref() == Some("") {
+                *field = None;
             }
         }
         if message.sender.as_ref() == Some(&pb::MessageSender::default()) {
@@ -567,6 +569,58 @@ mod tests {
         user.prompt_reference_id = None;
         user.sender.as_mut().unwrap().kind = pb::message_sender::Kind::ProjectTeammate as i32;
         assert_ne!(sent, key(&user));
+    }
+
+    #[test]
+    fn child_retry_compares_empty_reminders_and_note_metadata_like_the_question() {
+        let ids = ReplayBlobIds::default();
+        let key = |user: &pb::UserMessage| {
+            child_message(user, std::slice::from_ref(user), None, &ids).unwrap()
+        };
+        let mut user = pb::UserMessage {
+            text: "review".into(),
+            thread_id: Some("thread".into()),
+            ..Default::default()
+        };
+        let original = key(&user);
+        user.thread_id = Some(" thread ".into());
+        user.forked_context = Some(String::new());
+        user.subagent_system_reminder = Some(String::new());
+        assert_eq!(key(&user), original);
+        user.subagent_system_reminder = Some("new reminder".into());
+        assert_ne!(key(&user).instruction, original.instruction);
+        user.forked_context = Some("new branch".into());
+        user.subagent_system_reminder = None;
+        assert_ne!(key(&user).notes, original.notes);
+    }
+
+    #[test]
+    fn child_retry_compares_only_delivered_hook_bodies_in_order() {
+        let ids = ReplayBlobIds::default();
+        let key = |hooks: &[&str], event: &str| {
+            let user = pb::UserMessage {
+                text: "check".into(),
+                hook_additional_contexts: hooks
+                    .iter()
+                    .map(|content| pb::HookAdditionalContext {
+                        hook_event_name: event.into(),
+                        content: content.to_string(),
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            child_message(&user, std::slice::from_ref(&user), None, &ids).unwrap()
+        };
+        let first = key(&["one", "two"], "original");
+        assert_eq!(first, key(&[" one", "\u{feff}", "two\n"], "replay"));
+        assert_ne!(
+            first.instruction,
+            key(&["two", "one"], "original").instruction
+        );
+        assert_ne!(first.notes, key(&["one", "edited"], "original").notes);
+        let plain = key(&[], "");
+        assert_eq!(plain, key(&[&"🙂".repeat(5001)], "long"));
+        assert_ne!(plain, key(&[&"🙂".repeat(5000)], "limit"));
     }
 
     #[test]
