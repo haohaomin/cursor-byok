@@ -267,7 +267,7 @@ function mergeMessageRecords(records: MessageRecord[]) {
       ...entry,
       refs: entry.refs.sort(
         (a, b) =>
-          a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column
+          a.file.localeCompare(b.file, "en-US") || a.line - b.line || a.column - b.column
       )
     }
   }
@@ -280,10 +280,14 @@ function mergeLocaleMessages(
   locale: string
 ): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(catalogEntries).map(([id, entry]) => [
-      id,
-      locale === SOURCE_LOCALE ? entry.source : existingMessages[id] ?? ""
-    ])
+    Object.entries(catalogEntries).map(([id, entry]) => {
+      const translation = existingMessages[id]
+      const normalized = typeof translation === "string" && !translation.trim() ? "" : translation
+      return [
+        id,
+        locale === SOURCE_LOCALE ? entry.source : normalized ?? ""
+      ]
+    })
   )
 }
 
@@ -292,13 +296,24 @@ function validateTranslations(
   entries: Record<string, MergedEntry>,
   requireComplete: boolean
 ): void {
+  if (requireComplete) {
+    const sourcePath = path.join(sourceRoot, "i18n/locales", `${SOURCE_LOCALE}.json`)
+    const sourceMessages = readJSONFile(sourcePath)
+    for (const [id, entry] of Object.entries(entries)) {
+      if (sourceMessages[id] !== entry.source) {
+        throw new Error(
+          `[static-i18n] ${sourcePath}:${id} 的源语言词条与当前 source 不一致，请运行 npm run i18n:scan：${entry.source}`
+        )
+      }
+    }
+  }
   for (const locale of SUPPORTED_LOCALES) {
     if (locale === SOURCE_LOCALE) continue
     const localePath = path.join(sourceRoot, "i18n/locales", `${locale}.json`)
     const messages = readJSONFile(localePath)
     for (const [id, entry] of Object.entries(entries)) {
       const translation = messages[id]
-      if (!translation) {
+      if (!translation || (typeof translation === "string" && !translation.trim())) {
         if (requireComplete) {
           throw new Error(
             `[static-i18n] ${localePath}:${id} 缺少译文：${entry.source}`
