@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef } from "react";
-import { formatCompactInteger, formatInteger } from "../../../shared/utils/numberFormat";
+import { formatCompactInteger, formatFixedPercentage, formatInteger } from "../../../shared/utils/numberFormat";
 import { Icon } from "../../../shared/ui/Icon";
 import { useTooltip, type TooltipAnchor } from "../../../shared/ui/Tooltip";
 import { informationOutlineIcon } from "../../../shared/ui/icons";
@@ -7,6 +7,7 @@ import { CacheHitRateChart } from "./CacheHitRateChart";
 import type { UsageMetric } from "./ModelUsageDialog";
 import type { TokenCosts } from "../../../shared/utils/tokenPricing";
 import styles from "./HomeMetrics.module.scss";
+import { useState, useSyncExternalStore } from "react";
 
 export type HomeMetricsData = {
   llmCalls: number;
@@ -26,7 +27,7 @@ function formatMetricValue(value: number) {
 }
 
 function formatRate(value: number | null) {
-  return value === null ? t("暂无数据") : `${(Math.max(0, Math.min(1, value)) * 100).toFixed(2)}%`;
+  return value === null ? t("暂无数据") : formatFixedPercentage(Math.max(0, Math.min(1, value)) * 100);
 }
 
 function calculateRate(numerator: number, denominator: number) {
@@ -44,10 +45,38 @@ function elementAnchor(element: HTMLElement): TooltipAnchor {
   };
 }
 
+// The provider retains the opened ReactNode. Let that one rich explanation
+// read its owner's latest text without reopening or extending the hide timer.
+function createInfoTooltipContentSource(initial: string) {
+  let current = initial;
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => current,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    update: (next: string) => {
+      if (next === current) return;
+      current = next;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
+function InfoTooltipText({ source }: { source: ReturnType<typeof createInfoTooltipContentSource> }) {
+  const content = useSyncExternalStore(source.subscribe, source.getSnapshot);
+  return <div className={styles.tooltipText}>{content}</div>;
+}
+
 function InfoTooltip({ content, suspended }: { content: string; suspended: boolean }) {
   const { show, hide, release } = useTooltip();
   const anchor = useRef<TooltipAnchor | null>(null);
   const descriptionId = useId();
+  const [liveContent] = useState(() => createInfoTooltipContentSource(content));
+  useLayoutEffect(() => {
+    liveContent.update(content);
+  }, [content, liveContent]);
 
   // Dismissing the model list can expose an icon underneath a stationary
   // pointer. Its explanation must not cover the filter's Apply or Cancel.
@@ -63,7 +92,7 @@ function InfoTooltip({ content, suspended }: { content: string; suspended: boole
   const open = (element: HTMLElement) => {
     if (suspended) return;
     anchor.current = elementAnchor(element);
-    show(anchor.current, `${descriptionId}-popup`, <div className={styles.tooltipText}>{content}</div>);
+    show(anchor.current, `${descriptionId}-popup`, <InfoTooltipText source={liveContent} />);
   };
 
   return <button
@@ -74,6 +103,7 @@ function InfoTooltip({ content, suspended }: { content: string; suspended: boole
     onMouseEnter={(event) => open(event.currentTarget)}
     onMouseLeave={hideHint}
     onFocus={(event) => open(event.currentTarget)}
+    onClick={(event) => open(event.currentTarget)}
     onBlur={hideHint}
   ><Icon icon={informationOutlineIcon} size="1.1em" /><span id={descriptionId} hidden>{content}</span></button>;
 }

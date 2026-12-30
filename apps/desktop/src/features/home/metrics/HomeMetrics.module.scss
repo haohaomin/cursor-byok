@@ -78,6 +78,12 @@
   }
 }
 
+@media not all and (forced-colors: active) {
+  :global(:root[data-theme="default-light"]) .info:enabled:not(:hover):not(:focus) {
+    opacity: 1;
+  }
+}
+
 .details {
   min-width: 0;
   width: 100%;

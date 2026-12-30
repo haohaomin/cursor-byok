@@ -43,6 +43,14 @@ export function formatPercentageValue(value: number) {
   return percentage.format(value);
 }
 
+// Fixed precision for overview rates, without reporting a rounded interior
+// value as an exact endpoint. Use the existing localized inequality markers.
+export function formatFixedPercentage(value: number) {
+  const fixed = value.toFixed(2);
+  if ((value > 0 && fixed === "0.00") || (value < 100 && fixed === "100.00")) return `${formatPercentageValue(value)}%`;
+  return `${fixed}%`;
+}
+
 export function formatCompactInteger(value: number) {
   const number = normalizeInteger(value);
   const unit = compactUnits.find(({ value: threshold }) => Math.abs(number) >= threshold);

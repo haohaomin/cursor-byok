@@ -18,15 +18,21 @@ export function pricingForModel(
   return override ?? global;
 }
 
+function costForTokens(tokens: number, rate: number): number {
+  const product = tokens * rate;
+  // Keep the ordinary operation order, but avoid a gratuitous intermediate overflow.
+  return Number.isFinite(product) ? product / 1_000_000 : (tokens / 1_000_000) * rate;
+}
+
 export function costsForMetrics(
   metrics: OverviewMetrics,
   pricing: TokenPricingSettings,
 ): TokenCosts {
   return {
-    input: metrics.input_tokens * pricing.input_per_million / 1_000_000,
-    output: metrics.output_tokens * pricing.output_per_million / 1_000_000,
-    cacheRead: metrics.cache_read_tokens * pricing.cache_read_per_million / 1_000_000,
-    cacheWrite: metrics.cache_write_tokens * pricing.cache_write_per_million / 1_000_000,
+    input: costForTokens(metrics.input_tokens, pricing.input_per_million),
+    output: costForTokens(metrics.output_tokens, pricing.output_per_million),
+    cacheRead: costForTokens(metrics.cache_read_tokens, pricing.cache_read_per_million),
+    cacheWrite: costForTokens(metrics.cache_write_tokens, pricing.cache_write_per_million),
   };
 }
 

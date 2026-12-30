@@ -21,7 +21,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 110,
+          "line": 140,
           "column": 5
         }
       ]
@@ -223,7 +223,7 @@
       "refs": [
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 35,
+          "line": 89,
           "column": 8
         }
       ]
@@ -324,7 +324,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 122,
+          "line": 152,
           "column": 5
         }
       ]
@@ -338,7 +338,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 119,
+          "line": 149,
           "column": 5
         }
       ]
@@ -459,23 +459,23 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 165,
+          "line": 195,
           "column": 40
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 166,
+          "line": 196,
           "column": 100
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 28,
+          "line": 76,
           "column": 88
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 59,
-          "column": 46
+          "line": 115,
+          "column": 34
         }
       ]
     },
@@ -905,22 +905,22 @@
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 158,
+          "line": 188,
           "column": 40
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 159,
+          "line": 189,
           "column": 100
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 28,
+          "line": 76,
           "column": 48
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 58,
+          "line": 114,
           "column": 48
         }
       ]
@@ -1012,22 +1012,22 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 142,
+          "line": 172,
           "column": 40
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 143,
+          "line": 173,
           "column": 100
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 28,
+          "line": 76,
           "column": 70
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 39,
+          "line": 93,
           "column": 8
         }
       ]
@@ -1148,7 +1148,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 109,
+          "line": 139,
           "column": 5
         }
       ]
@@ -1346,7 +1346,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 117,
+          "line": 147,
           "column": 5
         }
       ]
@@ -1380,7 +1380,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 100,
+          "line": 130,
           "column": 5
         }
       ]
@@ -1453,13 +1453,13 @@
       "refs": [
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 41,
+          "line": 95,
           "column": 8
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 47,
-          "column": 34
+          "line": 98,
+          "column": 42
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
@@ -1477,22 +1477,22 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 143,
+          "line": 173,
           "column": 70
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 149,
+          "line": 179,
           "column": 70
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 159,
+          "line": 189,
           "column": 70
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 166,
+          "line": 196,
           "column": 70
         }
       ]
@@ -1518,7 +1518,7 @@
       "refs": [
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 52,
+          "line": 105,
           "column": 95
         }
       ]
@@ -1900,7 +1900,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 107,
+          "line": 137,
           "column": 5
         }
       ]
@@ -2107,7 +2107,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 99,
+          "line": 129,
           "column": 5
         }
       ]
@@ -2521,7 +2521,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 134,
+          "line": 164,
           "column": 5
         }
       ]
@@ -2662,7 +2662,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 151,
+          "line": 181,
           "column": 46
         }
       ]
@@ -3041,7 +3041,7 @@
       "refs": [
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 51,
+          "line": 104,
           "column": 106
         },
         {
@@ -3153,7 +3153,7 @@
       "refs": [
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 36,
+          "line": 90,
           "column": 8
         }
       ]
@@ -3275,7 +3275,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 112,
+          "line": 142,
           "column": 5
         }
       ]
@@ -3540,22 +3540,22 @@
         },
         {
           "file": "features/home/metrics/CacheHitRateChart.tsx",
-          "line": 13,
+          "line": 14,
           "column": 33
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 29,
+          "line": 30,
           "column": 27
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 39,
-          "column": 151
+          "line": 93,
+          "column": 155
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 54,
+          "line": 107,
           "column": 136
         },
         {
@@ -4234,7 +4234,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 128,
+          "line": 158,
           "column": 5
         }
       ]
@@ -4291,7 +4291,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 132,
+          "line": 162,
           "column": 5
         }
       ]
@@ -4367,7 +4367,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 136,
+          "line": 166,
           "column": 5
         }
       ]
@@ -4411,13 +4411,13 @@
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 42,
+          "line": 96,
           "column": 8
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 47,
-          "column": 45
+          "line": 98,
+          "column": 53
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
@@ -4505,7 +4505,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 111,
+          "line": 141,
           "column": 5
         }
       ]
@@ -4546,7 +4546,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 121,
+          "line": 151,
           "column": 5
         }
       ]
@@ -4858,7 +4858,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 161,
+          "line": 191,
           "column": 46
         }
       ]
@@ -4986,13 +4986,13 @@
       "refs": [
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 40,
+          "line": 94,
           "column": 8
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 47,
-          "column": 13
+          "line": 98,
+          "column": 21
         }
       ]
     },
@@ -5344,7 +5344,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 168,
+          "line": 198,
           "column": 46
         }
       ]
@@ -5656,7 +5656,7 @@
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 140,
+          "line": 170,
           "column": 50
         }
       ]
@@ -6089,7 +6089,7 @@
       "refs": [
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 52,
+          "line": 105,
           "column": 63
         }
       ]
@@ -6140,7 +6140,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 72,
+          "line": 101,
           "column": 17
         }
       ]
@@ -7548,7 +7548,7 @@
       "refs": [
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 29,
+          "line": 77,
           "column": 26
         }
       ]
@@ -8087,7 +8087,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 118,
+          "line": 148,
           "column": 5
         }
       ]
@@ -8202,7 +8202,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 120,
+          "line": 150,
           "column": 5
         }
       ]
@@ -8609,7 +8609,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 131,
+          "line": 161,
           "column": 5
         }
       ]
@@ -8652,7 +8652,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 133,
+          "line": 163,
           "column": 5
         }
       ]
@@ -8683,7 +8683,7 @@
       "refs": [
         {
           "file": "features/home/metrics/CacheHitRateChart.tsx",
-          "line": 58,
+          "line": 59,
           "column": 62
         }
       ]
@@ -8994,7 +8994,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 129,
+          "line": 159,
           "column": 5
         }
       ]
@@ -9730,7 +9730,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 115,
+          "line": 145,
           "column": 5
         }
       ]
@@ -10118,22 +10118,22 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 148,
+          "line": 178,
           "column": 40
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 149,
+          "line": 179,
           "column": 100
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 28,
+          "line": 76,
           "column": 27
         },
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 34,
+          "line": 88,
           "column": 8
         }
       ]
@@ -10473,7 +10473,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 127,
+          "line": 157,
           "column": 5
         }
       ]
@@ -11165,8 +11165,8 @@
       "refs": [
         {
           "file": "features/home/metrics/ModelUsageDialog.tsx",
-          "line": 47,
-          "column": 25
+          "line": 98,
+          "column": 33
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
@@ -11245,7 +11245,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 101,
+          "line": 131,
           "column": 5
         }
       ]
@@ -11344,7 +11344,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 124,
+          "line": 154,
           "column": 5
         }
       ]

@@ -1,6 +1,7 @@
 import type { EChartsCoreOption } from "echarts/core";
 import { useEffect, useMemo, useState } from "react";
 import { EChart } from "../charts/EChart";
+import { formatFixedPercentage } from "../../../shared/utils/numberFormat";
 import styles from "./CacheHitRateChart.module.scss";
 
 const valueColor = "#40c463";
@@ -10,7 +11,7 @@ export function CacheHitRateChart({ rate, animationKey = 0 }: { rate: number | n
   const finiteRate = rate !== null && Number.isFinite(rate) ? rate : 0;
   const percentage = Math.max(0, Math.min(100, finiteRate * 100));
   const [displayedPercentage, setDisplayedPercentage] = useState(0);
-  const label = rate === null ? t("暂无数据") : Number.isFinite(rate) ? `${percentage.toFixed(2)}%` : "--";
+  const label = rate === null ? t("暂无数据") : Number.isFinite(rate) ? formatFixedPercentage(percentage) : "--";
 
   useEffect(() => {
     setDisplayedPercentage(0);
