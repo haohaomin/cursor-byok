@@ -36,20 +36,16 @@ impl ShellOutput {
             }
             span.end = start + body.trim_end_matches(js_whitespace).len();
         }
-        // A direct reply can repeat one complete stream and omit the other.
-        // Compare even the discarded middle without retaining unbounded output.
-        if stream.bytes + data.len() > SHELL_STREAM_LIMIT {
-            stream
-                .digest
-                .get_or_insert_with(|| Box::new(Sha256::new_with_prefix(&stream.text)))
-                .update(data);
-        }
-        stream.push(data, SHELL_STREAM_LIMIT);
-        self.combined.push(data, SHELL_INTERLEAVED_LIMIT);
+        stream.append(data, SHELL_STREAM_LIMIT);
+        self.combined.append(data, SHELL_INTERLEAVED_LIMIT);
     }
 
     pub(super) fn matches(&self, out: &str, err: &str) -> bool {
         self.combined.bytes > 0 && self.stdout.matches(out) && self.stderr.matches(err)
+    }
+
+    pub(super) fn repeats_long_output(&self, text: &str) -> bool {
+        text.len() > SHELL_INTERLEAVED_LIMIT && self.combined.matches(text)
     }
 
     pub(super) fn append_error(self, error: &mut String) {
@@ -105,6 +101,17 @@ struct Preview {
 }
 
 impl Preview {
+    // A final receipt can repeat either stream or their interleaved output.
+    // Check the discarded middle too, without retaining an unbounded log.
+    fn append(&mut self, data: &str, limit: usize) {
+        if self.bytes + data.len() > limit {
+            self.digest
+                .get_or_insert_with(|| Box::new(Sha256::new_with_prefix(&self.text)))
+                .update(data);
+        }
+        self.push(data, limit);
+    }
+
     fn matches(&self, text: &str) -> bool {
         if text.is_empty() {
             return true;
@@ -360,6 +367,7 @@ mod tests {
                 rest = next;
             }
             assert!(output.matches(&all, ""));
+            assert!(output.repeats_long_output(&all));
             let (stream, _, combined) = output.finish();
             for (text, name, limit) in [
                 (stream, "Shell stdout", SHELL_STREAM_LIMIT),
@@ -418,6 +426,7 @@ mod tests {
                 assert!(output.combined.text.len() <= 2 * SHELL_INTERLEAVED_LIMIT);
             }
             assert!(output.matches(&out, &err));
+            assert!(output.repeats_long_output(&data));
             let (a, b, all) = output.finish();
             assert_eq!(a, truncate_edges("Shell stdout", &out, SHELL_STREAM_LIMIT));
             assert_eq!(b, truncate_edges("Shell stderr", &err, SHELL_STREAM_LIMIT));

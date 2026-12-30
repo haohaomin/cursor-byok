@@ -664,6 +664,60 @@ async fn a_short_shell_stream_between_long_logs_survives_in_the_card_and_history
 }
 
 #[tokio::test]
+async fn repeated_combined_receipt_preserves_json_split_by_a_progress_event() {
+    let head = format!("BEGIN{}", "前🙂".repeat(3600));
+    let tail = format!("{}END", "后🙂".repeat(3600));
+    let json = r#"[{"body":"中文诊断🙂"}]"#;
+    let (first, last) = json.split_at(json.find('诊').unwrap());
+    for changed in [true, false] {
+        let mut session = Session::new().await;
+        for (stdout, text) in [
+            (false, head.as_str()),
+            (true, first),
+            (false, "PROGRESS"),
+            (true, last),
+            (false, &tail),
+        ] {
+            session
+                .event(if stdout {
+                    Event::Stdout(pb::ShellStreamStdout { data: text.into() })
+                } else {
+                    Event::Stderr(pb::ShellStreamStderr { data: text.into() })
+                })
+                .await;
+        }
+        let mut combined = format!("{head}{first}PROGRESS{last}{tail}");
+        if changed {
+            // The final receipt can filter just the discarded middle.
+            combined = combined.replace("中文", "改写");
+        }
+        session
+            .direct(pb::shell_result::Result::Success(pb::ShellSuccess {
+                interleaved_output: Some(combined),
+                ..Default::default()
+            }))
+            .await;
+        let history = session.finish(false).await;
+        let cards = session.stored_cards().await;
+        let Some(pb::tool_call::Tool::ShellToolCall(stored)) = &cards[0].tool else {
+            panic!("missing Shell card")
+        };
+        assert_eq!(stored.result, session.shell_result);
+        let Some(pb::shell_result::Result::Success(result)) = session.shell_result.unwrap().result
+        else {
+            panic!("missing Shell output")
+        };
+        let preview = result.interleaved_output.as_deref().unwrap();
+        assert!(result.stdout.is_empty() && result.stderr.is_empty());
+        assert!(preview.starts_with("BEGIN") && preview.ends_with("END"));
+        assert!(preview.len() <= 32 * 1024);
+        assert_eq!(history[0].content, preview);
+        assert_eq!(preview.matches(json).count(), usize::from(!changed));
+        assert_eq!(preview.contains("中文"), !changed);
+    }
+}
+
+#[tokio::test]
 async fn direct_shell_card_keeps_only_diagnostics_in_the_combined_reply() {
     let diagnostic = r#"[{"body":"中文诊断🙂"}]"#;
     let head = format!("BEGIN{}", "前🙂".repeat(3200));

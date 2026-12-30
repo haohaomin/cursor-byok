@@ -78,8 +78,16 @@ fn restore_shell_result(
         Some(R::Failure(r)) => (&mut r.stdout, &mut r.stderr, &mut r.interleaved_output),
         _ => return,
     };
-    if !excerpt && combined.as_ref().is_none_or(String::is_empty) && pending.shell.matches(out, err)
-    {
+    if excerpt {
+        return;
+    }
+    if let Some(text) = combined.as_mut().filter(|s| !s.is_empty()) {
+        // Progress from the other stream can split a short diagnostic in two.
+        // Reuse its event offsets only for an unchanged combined receipt.
+        if pending.shell.repeats_long_output(text) && pending.shell.matches(out, err) {
+            *text = pending.take_shell_output().2;
+        }
+    } else if pending.shell.matches(out, err) {
         let (stdout, stderr, interleaved) = pending.take_shell_output();
         *out = stdout;
         *err = stderr;
