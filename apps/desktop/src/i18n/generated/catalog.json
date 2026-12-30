@@ -2893,12 +2893,12 @@
       "refs": [
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 208,
+          "line": 210,
           "column": 16
         },
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 354,
+          "line": 356,
           "column": 21
         },
         {
@@ -9763,7 +9763,7 @@
       "refs": [
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 358,
+          "line": 360,
           "column": 50
         },
         {
@@ -10680,7 +10680,7 @@
       "refs": [
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 364,
+          "line": 366,
           "column": 23
         }
       ]
@@ -11232,7 +11232,7 @@
       "refs": [
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 375,
+          "line": 377,
           "column": 42
         }
       ]

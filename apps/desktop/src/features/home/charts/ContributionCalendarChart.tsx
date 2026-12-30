@@ -86,15 +86,17 @@ function buildCalendarLayout(data: ContributionDay[], locale: Locale) {
   const maximum = Math.max(1, ...data.map(({ tokens }) => tokens));
   const firstDate = parseDate(data[0].date);
   const calendarStart = new Date(firstDate.getTime() - mondayIndex(firstDate) * DAY_IN_MS);
-  const cells: CalendarCell[] = data.map((day) => {
+  const dates: Date[] = [];
+  const cells: CalendarCell[] = data.map((day, index) => {
     const date = parseDate(day.date);
+    dates[index] = date;
     const daysFromStart = Math.round((date.getTime() - calendarStart.getTime()) / DAY_IN_MS);
     const level = day.tokens === 0 ? 0 : Math.max(1, Math.ceil((day.tokens / maximum) * 4));
     return { ...day, column: Math.floor(daysFromStart / 7), row: mondayIndex(date), level };
   });
   const columnCount = cells.at(-1)!.column + 1;
-  const monthTicks = cells.reduce<Array<{ key: string; text: string; column: number }>>((ticks, cell) => {
-    const date = parseDate(cell.date);
+  const monthTicks = cells.reduce<Array<{ key: string; text: string; column: number }>>((ticks, cell, index) => {
+    const date = dates[index];
     const key = `${date.getUTCFullYear()}-${date.getUTCMonth()}`;
     if (ticks.at(-1)?.key !== key) ticks.push({ key, text: monthFormatter.format(date), column: cell.column });
     return ticks;
