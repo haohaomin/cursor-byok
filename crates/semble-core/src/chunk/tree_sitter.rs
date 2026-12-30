@@ -832,13 +832,14 @@ mod tests {
             decoy.chunks.len(),
             "equal-count virtual semantic file-coherence control"
         );
-        assert!(
-            prepared
-                .files
-                .iter()
-                .all(|f| f.vectors.chunks_exact(2).all(|v| v == [127, 0])),
-            "actual equal-direction vector control"
-        );
+        for file in &prepared.files {
+            assert_eq!(
+                file.vectors,
+                [127, 0].repeat(file.chunks.len()),
+                "{}",
+                file.path
+            );
+        }
         assert!(
             target.definitions.iter().any(|d| d.symbol == "target_card"),
             "genuine adjacent code remains indexed"
@@ -1188,13 +1189,14 @@ mod tests {
             decoy.chunks.len(),
             "equal-count ordinary semantic control"
         );
-        assert!(
-            prepared
-                .files
-                .iter()
-                .all(|f| f.vectors.chunks_exact(2).all(|v| v == [127, 0])),
-            "equal actual toy vectors"
-        );
+        for file in &prepared.files {
+            assert_eq!(
+                file.vectors,
+                [127, 0].repeat(file.chunks.len()),
+                "{}",
+                file.path
+            );
+        }
         let target_terms = ["amber", "orchard", "saffron", "lantern"].map(|word| {
             (
                 word,
