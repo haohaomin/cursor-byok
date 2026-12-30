@@ -294,8 +294,10 @@ mod tests {
         let origin = root.join("fixture-origin");
         fs::create_dir(&origin).unwrap();
         git(&origin, &["init", "-q", "--template="]);
+        // The cloned fixture must have the same bytes under Windows core.autocrlf.
+        fs::write(origin.join(".gitattributes"), "marker.rs text eol=lf\n").unwrap();
         fs::write(origin.join("marker.rs"), b"pub fn fixture_marker() {}\n").unwrap();
-        git(&origin, &["add", "marker.rs"]);
+        git(&origin, &["add", ".gitattributes", "marker.rs"]);
         git(&origin, &["commit", "-qm", "fixture"]);
         Suite {
             name: "fixture".into(),

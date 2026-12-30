@@ -37,8 +37,10 @@ fn check_source(change: &str, override_source: bool) {
     git(&source, &["init", "-q", "--template="]);
     let tracked = source.join("file.rs");
     fs::write(&tracked, "fn original() {}\n").unwrap();
+    // Compare the exact bytes of both checkouts regardless of core.autocrlf.
+    fs::write(source.join(".gitattributes"), "file.rs text eol=lf\n").unwrap();
     fs::write(source.join(".gitignore"), "local-cache/\n").unwrap();
-    git(&source, &["add", ".gitignore", "file.rs"]);
+    git(&source, &["add", ".gitattributes", ".gitignore", "file.rs"]);
     git(&source, &["commit", "-qm", "fixture"]);
     let commit = git(&source, &["rev-parse", "HEAD"]);
     git(&source, &["config", "status.showUntrackedFiles", "no"]);
