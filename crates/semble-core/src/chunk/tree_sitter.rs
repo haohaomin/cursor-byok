@@ -63,18 +63,33 @@ fn chunks_from_boundaries(
         .collect()
 }
 
+// The Rust grammar can expose comment delimiters without a body child.
+// A documented block with an actual doc_comment body retains the existing
+// subdivision; a plain block or line comment retains its parent text.
+fn rust_comment_requires_parent(node: Node<'_>) -> bool {
+    match node.kind() {
+        "line_comment" => true,
+        "block_comment" => {
+            let mut cursor = node.walk();
+            let has_doc_body = node.children(&mut cursor).any(|child| child.kind() == "doc_comment");
+            !has_doc_body
+        }
+        _ => false,
+    }
+}
+
 fn split_node(
     node: Node<'_>,
     desired: usize,
     depth: usize,
-    preserve_rust_line_comments: bool,
+    preserve_rust_comments: bool,
 ) -> Vec<ChunkBoundary> {
     if node.child_count() == 0
         || depth > MAX_DEPTH
         || node.end_byte().saturating_sub(node.start_byte()) < MIN_CHUNK_BYTES
-        // The Rust grammar can expose only the delimiter as a child of a
-        // line comment; retain the parent text as a soft-size leaf.
-        || (preserve_rust_line_comments && node.kind() == "line_comment")
+        // Retain comment body text as a soft-size leaf where the Rust nodes
+        // omit it from their children.
+        || (preserve_rust_comments && rust_comment_requires_parent(node))
     {
         return vec![ChunkBoundary {
             start: node.start_byte(),
@@ -89,7 +104,7 @@ fn split_node(
         let child = children[index];
         index += 1;
         if child.end_byte().saturating_sub(child.start_byte()) > desired {
-            output.extend(split_node(child, desired, depth + 1, preserve_rust_line_comments));
+            output.extend(split_node(child, desired, depth + 1, preserve_rust_comments));
             continue;
         }
         let start = child.start_byte();
@@ -270,6 +285,207 @@ mod tests {
         eprintln!("ordinary Rust long-comment lexical evidence: persisted_terms={target_terms} observed={observed:?}");
         assert!(target_terms && observed.iter().all(|(_,_,_,bm25_ok,_,_,a,b)| *bm25_ok && *a && *b),
             "ordinary documentation terms must survive lexical indexing and both actual search entries");
+    }
+
+
+    fn rust_block_comment_search_sources() -> [(String,String);2] {
+        let notes = "ordinary card notes ".repeat(60);
+        [
+            ("src/a.rs".into(), format!(
+                "/*\nsilver meadow\n{notes}\n中文 café\ngolden morning\n*/\nfn decoy_card() {{}}\n"
+            )),
+            ("src/z.rs".into(), format!(
+                "/*\namber orchard\n{notes}\n中文 café\nsaffron lantern\n*/\nfn target_card() {{}}\n"
+            )),
+        ]
+    }
+
+    #[test]
+    fn rust_long_block_comment_keeps_ordinary_multiline_evidence() {
+        let sources = rust_block_comment_search_sources();
+        let notes = "ordinary card notes ".repeat(60);
+        let doc = format!("/**\n * amber orchard\n * {notes}\n * 中文 café\n * saffron lantern\n */\nfn doc_card() {{}}\n");
+        let mut observed = Vec::new();
+        for (case,path,source,symbol) in [
+            ("plain",sources[1].0.as_str(),sources[1].1.as_str(),"target_card"),
+            ("outer-doc","src/doc.rs",doc.as_str(),"doc_card"),
+        ] {
+            let tree = parser_for("rust").expect("Rust parser")
+                .parse(source,None).expect("fictional block-comment source");
+            assert!(!tree.root_node().has_error(),"valid source {case}");
+            let root = tree.root_node();
+            let mut cursor = root.walk();
+            let comment = root.named_children(&mut cursor)
+                .find(|node| node.kind()=="block_comment")
+                .expect("actual Rust block_comment syntax");
+            let text = comment.utf8_text(source.as_bytes()).unwrap();
+            assert!(text.len()>750 && text.contains("中文 café")
+                && text.contains("amber orchard") && text.contains("saffron lantern"));
+            let mut child_cursor = comment.walk();
+            let child_spans = comment.children(&mut child_cursor).map(|n|
+                (n.kind().to_owned(),n.start_byte(),n.end_byte())).collect::<Vec<_>>();
+            // Record phrase coverage, not merely trailing uncovered bytes.
+            let phrase_child_coverage = ["amber orchard","saffron lantern"].map(|phrase|{
+                let start=source.find(phrase).expect("actual unique phrase");
+                let end=start+phrase.len();
+                (phrase,start,end,child_spans.iter().any(|(_,a,b)|*a<=start && end<=*b))
+            });
+            let chunks = chunk_source(source,path,Some("rust"),750);
+            let geometry = chunks.iter().map(|c|
+                (c.start_line,c.end_line,c.content.len())).collect::<Vec<_>>();
+            if case == "outer-doc" {
+                // This AST already exposes its body; preserve its original
+                // subdivision and byte-identical chunks.
+                assert_eq!(geometry, vec![(1,1,3),(1,6,1258),(6,7,19)]);
+                assert_eq!(chunks.iter().map(|c| c.content.as_str()).collect::<Vec<_>>(),
+                    vec![&source[0..3], &source[3..1261], &source[1261..1280]]);
+            }
+            let docs = chunks.iter().map(|c|crate::index::lexical_document(&c.content))
+                .collect::<Vec<_>>();
+            let terms = ["amber","orchard","saffron","lantern"].map(|word|
+                (word,docs.iter().any(|d|d.terms.iter().any(|t|
+                    t.term.as_str()==word && t.frequency>0))));
+            let phrase_chunks = [("amber orchard",2),("saffron lantern",5)].map(|(phrase,line)|
+                (phrase,chunks.iter().any(|c|c.start_line<=line && line<=c.end_line
+                    && c.content.contains(phrase))));
+            let full_parent = chunks.iter().any(|c|
+                c.start_line==1 && c.end_line==6 && c.content==text);
+            let unicode = chunks.iter().any(|c|c.start_line<=4 && c.end_line>=4
+                && c.content.contains("中文 café"));
+            assert!(crate::index::extract_definitions(&chunks).iter().any(|d|
+                d.symbol==symbol && d.implementation),"neighbor ordinary function {case}");
+            assert!(chunks.iter().any(|c|c.start_line<=7 && c.end_line>=7
+                && c.content.contains(&format!("fn {symbol}()"))));
+            eprintln!("Rust block-comment case={case} parent={:?} child_spans={child_spans:?} phrase_child_coverage={phrase_child_coverage:?} chunks={geometry:?} terms={terms:?} phrase_chunks={phrase_chunks:?} full_parent={full_parent} unicode={unicode}",
+                (comment.start_byte(),comment.end_byte()));
+            // Full-parent alone is not a RED. A split preserving evidence is fine.
+            observed.push((case,terms.iter().all(|(_,v)|*v),
+                phrase_chunks.iter().all(|(_,v)|*v),unicode,full_parent));
+        }
+        let short = "/* amber orchard */\nfn short_card() {}\n";
+        let short_chunks=chunk_source(short,"src/short.rs",Some("rust"),750);
+        assert!(short_chunks.iter().any(|c|c.content.contains("amber orchard")));
+        assert!(crate::index::extract_definitions(&short_chunks).iter().any(|d|
+            d.symbol=="short_card" && d.implementation));
+        let line = format!("// amber orchard {notes}中文 café saffron lantern\nfn line_card() {{}}\n");
+        assert!(chunk_source(&line,"src/line.rs",Some("rust"),750).iter()
+            .any(|c|c.start_line==1 && c.end_line==1 && c.content.contains("amber orchard")
+                && c.content.contains("saffron lantern") && c.content.contains("中文 café")),
+            "#630 already-correct line comment control");
+        let ts = format!("const value = 'amber orchard {notes}saffron lantern';\n");
+        let tree=parser_for("typescript").unwrap().parse(&ts,None).unwrap();
+        assert!(!tree.root_node().has_error());
+        assert!(chunk_source(&ts,"src/line.ts",Some("typescript"),750).iter()
+            .any(|c|c.content.contains("amber orchard") && c.content.contains("saffron lantern")
+                && c.content.len()>750),"unrelated grammar long leaf control");
+        eprintln!("Rust block-comment direct observations={observed:?}");
+        assert!(observed.iter().all(|(_,terms,phrases,unicode,_)|
+            *terms && *phrases && *unicode),
+            "legitimate block documentation must retain original ordinary words and matched line ranges");
+    }
+
+    #[test]
+    fn rust_long_nested_plain_comment_retains_the_outer_body() {
+        let source = format!(
+            "/* amber orchard {}/* nested ordinary note */\n中文 café saffron lantern */\nfn nested_card() {{}}\n",
+            "ordinary card notes ".repeat(60),
+        );
+        let tree = parser_for("rust").unwrap().parse(&source, None).unwrap();
+        assert!(!tree.root_node().has_error());
+        let root = tree.root_node();
+        let mut cursor = root.walk();
+        let comment = root.named_children(&mut cursor)
+            .find(|n| n.kind() == "block_comment").unwrap();
+        let text = comment.utf8_text(source.as_bytes()).unwrap();
+        assert!(text.len() > 750);
+        let mut cursor = comment.walk();
+        let kinds = comment.children(&mut cursor).map(|n| n.kind()).collect::<Vec<_>>();
+        assert!(!kinds.contains(&"doc_comment"));
+        assert!(text.contains("/* nested ordinary note */"));
+        eprintln!("ordinary nested block children={kinds:?}");
+        let chunks = chunk_source(&source, "src/nested.rs", Some("rust"), 750);
+        assert!(chunks.iter().any(|c| c.start_line == 1 && c.end_line == 2 && c.content == text));
+        assert!(chunks.iter().any(|c| c.start_line == 3 && c.content.contains("fn nested_card()")));
+    }
+
+    #[test]
+    fn rust_long_plain_block_comment_is_lexical_evidence_in_both_snapshot_entries() {
+        use crate::{Embedder,SearchEngine,SearchRequest,SembleConfig};
+        use crate::source::SnapshotFile;
+        use std::sync::{Arc,atomic::{AtomicBool,AtomicUsize,Ordering}};
+
+        struct FixtureEmbedder(Arc<AtomicUsize>);
+        impl Embedder for FixtureEmbedder {
+            fn id(&self)->&str { "ordinary-rust-block-comment-fixture" }
+            fn dimensions(&self)->usize { 2 }
+            fn encode(&self,texts:&[String])->crate::Result<Vec<Vec<f32>>> {
+                self.0.fetch_add(1,Ordering::SeqCst);
+                Ok(texts.iter().map(|_|vec![1.0,0.0]).collect())
+            }
+        }
+        let sources=rust_block_comment_search_sources();
+        for (path,source) in &sources {
+            let tree=parser_for("rust").unwrap().parse(source,None).unwrap();
+            assert!(!tree.root_node().has_error(),"valid ordinary source: {path}");
+        }
+        let files=sources.map(|(path,source)| SnapshotFile{
+            relative_path:path,bytes:source.into_bytes()
+        });
+        let calls=Arc::new(AtomicUsize::new(0));
+        let engine=SearchEngine::with_embedder(
+            SembleConfig::new("unused-virtual-rust-block-comment-cache"),
+            Arc::new(FixtureEmbedder(Arc::clone(&calls))),
+        );
+        let prepared=engine.prepare_snapshot(&files,None).unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst),2,"actual toy source batches");
+        let target=prepared.files.iter().find(|f|f.path=="src/z.rs").unwrap();
+        let decoy=prepared.files.iter().find(|f|f.path=="src/a.rs").unwrap();
+        assert_eq!(target.chunks.len(),decoy.chunks.len(),"equal-count ordinary semantic control");
+        assert!(prepared.files.iter().all(|f|
+            f.vectors.chunks_exact(2).all(|v|v==[127,0])),"equal actual toy vectors");
+        let target_terms=["amber","orchard","saffron","lantern"].map(|word|
+            (word,target.lexical_documents.iter().any(|d|d.terms.iter().any(|t|
+                t.term.as_str()==word && t.frequency>0))));
+        assert!(target.definitions.iter().any(|d|d.symbol=="target_card"));
+        let persisted=serde_json::to_string(&prepared).unwrap();
+        let loaded=crate::index::LoadedIndex::from_snapshot(
+            serde_json::from_str(&persisted).unwrap()).unwrap();
+        assert!(loaded.validate().is_ok());
+        let mut observed=Vec::new();
+        for (phrase,line) in [("amber orchard",2),("saffron lantern",5)] {
+            let bm25=loaded.bm25.search(phrase,10);
+            let bm25_hits=bm25.iter().map(|m|
+                (loaded.chunks[m.document].file_path.clone(),m.score,m.coverage))
+                .collect::<Vec<_>>();
+            let bm25_ok=!bm25.is_empty() && bm25.iter().all(|m|
+                loaded.chunks[m.document].file_path=="src/z.rs" && m.coverage>0.99);
+            let request=|k|{
+                let mut req=SearchRequest::new(phrase,"unused-virtual-repo");
+                req.top_k=k;req.max_snippet_lines=None;req
+            };
+            for k in [1,2] {
+                let before=calls.load(Ordering::SeqCst);
+                let fresh=engine.search_snapshot(request(k),&files,&AtomicBool::new(false)).unwrap();
+                assert_eq!(calls.load(Ordering::SeqCst)-before,3,"source and query toy batches");
+                let before=calls.load(Ordering::SeqCst);
+                let roundtrip=engine.search_prepared_snapshot(
+                    request(k),serde_json::from_str(&persisted).unwrap(),&files).unwrap();
+                assert_eq!(calls.load(Ordering::SeqCst)-before,1,"prepared only query toy batch");
+                let top_ok=|r:&crate::SearchResponse|r.results.first().is_some_and(|h|
+                    h.file_path=="src/z.rs" && h.start_line<=line && line<=h.end_line
+                    && h.content.as_deref().is_some_and(|text|text.contains(phrase)));
+                let summary=|r:&crate::SearchResponse|r.results.iter().map(|h|
+                    (h.file_path.clone(),h.start_line,h.end_line,h.score,
+                        h.content.as_ref().is_some_and(|text|text.contains(phrase))))
+                    .collect::<Vec<_>>();
+                observed.push((phrase,k,bm25_hits.clone(),bm25_ok,summary(&fresh),
+                    summary(&roundtrip),top_ok(&fresh),top_ok(&roundtrip)));
+            }
+        }
+        eprintln!("ordinary Rust block-comment actual evidence: target_terms={target_terms:?} observed={observed:?}");
+        assert!(target_terms.iter().all(|(_,present)|*present)
+            && observed.iter().all(|(_,_,_,bm25,_,_,fresh,prepared)|*bm25 && *fresh && *prepared),
+            "ordinary block documentation terms must survive lexical index and both search entries");
     }
 
 
