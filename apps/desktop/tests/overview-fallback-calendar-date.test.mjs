@@ -304,3 +304,38 @@ test("legacy zero-year named dates keep the native leap-year interpretation", ()
     }
   }
 });
+
+test("recognized weekday and zone prefixes do not bypass yearless numeric calendar validation", () => {
+  const pad = n => String(n).padStart(2, "0");
+  let checked = 0;
+  for (const prefix of ["Tue, ", "Mon ", "Tuesday,", "Thursday ", "GMT ", "UTC ", "PST ", "GMT, "]) {
+    for (const separator of ["/", "-", ".", " "]) {
+      for (const suffix of ["", " GMT", " 12:30 UTC"]) {
+        for (const month of [2, 4, 12]) {
+          const syntax = day => prefix + pad(month) + separator + pad(day) + suffix;
+          const safe = nativeTimestamp(syntax(15));
+          if (safe === null) continue;
+          const probe = new Date(safe);
+          // Only validate when the native parser accepts this exact syntax as a
+          // calendar day in the written month. Weekday consistency is not a rule.
+          if (probe.getUTCMonth() + 1 !== month || probe.getUTCDate() < 14 || probe.getUTCDate() > 16) continue;
+          const monthEnd = new Date(0);
+          monthEnd.setUTCFullYear(probe.getUTCFullYear(), month, 0);
+          for (const day of [1, 28, 29, 30, 31]) {
+            const input = syntax(day);
+            assert.equal(parseTimeInput(input), day <= monthEnd.getUTCDate() ? nativeTimestamp(input) : null, input);
+            checked++;
+          }
+        }
+      }
+    }
+  }
+  assert.ok(checked > 0, "native parser did not expose any recognized prefixed calendar syntax");
+  for (const input of ["2/30 GMT", "(test) 2/30 GMT", "(test) Tue, 2/30 GMT"]) {
+    assert.equal(parseTimeInput(input), null, input);
+  }
+  for (const input of ["2/28 GMT", "(test) 2/28 GMT", "Mon, 2/28 GMT", "GMT 99-02-28",
+    "Tue, 02/29/2024 GMT", "02/29/00 GMT", "Feb 49 GMT"]) {
+    assert.equal(parseTimeInput(input), nativeTimestamp(input), input);
+  }
+});

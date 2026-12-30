@@ -79,8 +79,9 @@ function hasImpossibleCalendarDate(value: string) {
   // Recognize ordinary numeric month/day shorthand only when the native
   // parser confirms that it interpreted the same syntax as a calendar day.
   // The safe mid-month probe cannot cross a month or year in any time zone.
+  // Keep an optional recognized English weekday or zone prefix in that probe.
   const numericText = text.trim();
-  const numericYearless = numericText.match(/^(\d{1,2})(?:\s*[-/.]\s*|\s+)(\d{1,2})(?=(?:\s+\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s+(?:am|pm))?)?(?:\s*(?:(?:gmt|utc)(?:[+-]\d{1,2}(?::?\d{2})?)?|z|est|edt|cst|cdt|mst|mdt|pst|pdt)|\s+[+-]\d{2}:?\d{2})?\s*$)/);
+  const numericYearless = numericText.match(/^(?:(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|gmt|utc|est|edt|cst|cdt|mst|mdt|pst|pdt)(?:\s*,\s*|\s+))?(\d{1,2})(?:\s*[-/.]\s*|\s+)(\d{1,2})(?=(?:\s+\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s+(?:am|pm))?)?(?:\s*(?:(?:gmt|utc)(?:[+-]\d{1,2}(?::?\d{2})?)?|z|est|edt|cst|cdt|mst|mdt|pst|pdt)|\s+[+-]\d{2}:?\d{2})?\s*$)/);
   if (numericYearless) {
     const [, writtenMonth, writtenDay] = numericYearless;
     const month = +writtenMonth, day = +writtenDay;
