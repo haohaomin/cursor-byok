@@ -9,6 +9,7 @@ pub(crate) use bm25::{lexical_document, Bm25Index, Bm25Match};
 pub(crate) use builder::check_cancelled;
 pub use builder::IndexRepository;
 pub use lexical::{extract_definitions, tokenize, SymbolIndex};
+pub(crate) use lexical::{typescript_block_comment_spans, uses_typescript_comment_parser};
 pub use snapshot::{
     IndexSnapshot, IndexedDefinition, IndexedFile, IndexedLexicalDocument, IndexedTermFrequency,
     LoadedFile, LoadedIndex, LoadedMetadata,

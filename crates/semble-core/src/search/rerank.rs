@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use regex::Regex;
 
 use crate::Chunk;
+use crate::index::{typescript_block_comment_spans, uses_typescript_comment_parser};
 
 pub fn is_symbol_query(query: &str) -> bool {
     let value = query.trim();
@@ -16,6 +17,38 @@ pub fn is_symbol_query(query: &str) -> bool {
             || value
                 .chars()
                 .any(|character| character == '_' || character.is_ascii_uppercase()))
+}
+
+fn matches_definition(
+    pattern: &Regex,
+    chunk: &Chunk,
+    typescript_parser: &mut Option<tree_sitter::Parser>,
+) -> bool {
+    let first_block_opener = uses_typescript_comment_parser(chunk)
+        .then(|| chunk.content.find("/*"))
+        .flatten();
+    let Some(opener) = first_block_opener else {
+        return pattern.is_match(&chunk.content);
+    };
+    let mut captures = pattern.captures_iter(&chunk.content);
+    let Some(first) = captures.next() else {
+        return false;
+    };
+    let first = first.get(1).expect("captured definition symbol");
+    if opener + 2 > first.start() {
+        return true;
+    }
+    if typescript_parser.is_none() {
+        *typescript_parser = crate::language::parser_for("typescript");
+    }
+    let Some(parser) = typescript_parser.as_mut() else {
+        return true;
+    };
+    let spans = typescript_block_comment_spans(parser, &chunk.content);
+    let real = |matched: regex::Match<'_>| {
+        !spans.iter().any(|&(start,end)| start <= matched.start() && matched.end() <= end)
+    };
+    real(first) || captures.any(|capture| real(capture.get(1).expect("captured definition symbol")))
 }
 
 pub fn rerank(
@@ -62,10 +95,11 @@ pub fn rerank(
             .find(|part| !part.is_empty())
             .unwrap_or(query)
             .trim();
-        let pattern = Regex::new(&format!(r"(?m)(?:^|\s)(?:class|def|fn|func|function|struct|enum|trait|interface|type|record|module|namespace|protocol)\s+{}(?:\s|[<({{:\[;]|$)", regex::escape(symbol))).ok();
+        let pattern = Regex::new(&format!(r"(?m)(?:^|\s)(?:class|def|fn|func|function|struct|enum|trait|interface|type|record|module|namespace|protocol)\s+({})(?:\s|[<({{:\[;]|$)", regex::escape(symbol))).ok();
         if let Some(pattern) = pattern {
+            let mut typescript_parser = None;
             for (&index, score) in &mut scores {
-                if pattern.is_match(&chunks[index].content) {
+                if matches_definition(&pattern, &chunks[index], &mut typescript_parser) {
                     *score += max * 3.0;
                 }
             }
@@ -202,4 +236,138 @@ mod tests {
         assert_eq!(chunks[best[1].0].file_path, "b.sh");
         assert_eq!(best[0].1, best[1].1);
     }
+
+    #[test]
+    fn typescript_comment_examples_do_not_receive_fallback_definition_bonus() {
+        let cases = [
+            ("closed-example", "src/a.ts", "typescript",
+             "/*\nfunction renderCard(): number { return 1; }\n*/\nexport const sample = 1;", false),
+            ("reference", "src/b.ts", "typescript",
+             "export const sample = 'renderCard';", false),
+            ("real-definition", "src/c.ts", "typescript",
+             "export function renderCard(): number { return 2; }", true),
+            ("real-after-example", "src/d.ts", "typescript",
+             "/*\nfunction renderCard(): number { return 1; }\n*/\nexport function renderCard(): number { return 2; }", true),
+            ("string-marker", "src/e.ts", "typescript",
+             "const banner = '/*';\nexport function renderCard(): number { return 3; }", true),
+            ("two-closed-examples", "src/f.mts", "typescript",
+             "/*\nfunction renderCard(): number { return 1; }\n*/\n/*\nfunction renderCard(): number { return 2; }\n*/\nexport const sample = 1;", false),
+            ("unreliable-fragment", "src/g.ts", "typescript",
+             "const banner = '/*';\nfunction renderCard() {", true),
+            ("other-language-unchanged", "src/h.js", "javascript",
+             "/*\nfunction renderCard() {}\n*/", true),
+            ("tsx-unchanged", "src/i.tsx", "typescript",
+             "/*\nfunction renderCard() {}\n*/", true),
+        ];
+        let mut parser = crate::language::parser_for("typescript").expect("actual TypeScript parser");
+        for (name, _, language, source, _) in cases.iter().copied() {
+            if language == "typescript" && name != "tsx-unchanged" {
+                let tree = parser.parse(source, None).unwrap();
+                assert_eq!(tree.root_node().has_error(), name == "unreliable-fragment", "syntax precondition: {name}");
+            }
+        }
+        let chunks = cases.iter().map(|(_, path, language, source, _)| Chunk {
+            file_path: (*path).into(), start_line: 1,
+            end_line: source.lines().count(), language: Some((*language).into()),
+            content: (*source).into(),
+        }).collect::<Vec<_>>();
+        let scores = HashMap::from_iter((0..chunks.len()).map(|i| (i, 0.5_f32)));
+        let neutral = rerank(scores.clone(), &chunks, "plain words", chunks.len())
+            .into_iter().collect::<HashMap<_,_>>();
+        let actual = rerank(scores, &chunks, "renderCard", chunks.len())
+            .into_iter().collect::<HashMap<_,_>>();
+        assert_eq!(neutral.len(), chunks.len());
+        assert_eq!(actual.len(), chunks.len(), "comment examples must remain searchable");
+        let observed = cases.iter().enumerate().map(|(i, &(name, _, _, _, boost))| {
+            (name, neutral[&i], actual[&i], neutral[&i] + if boost { 1.5 } else { 0.0 })
+        }).collect::<Vec<_>>();
+        eprintln!("ordinary TS fallback definition score controls: {observed:?}");
+        assert!(observed.iter().all(|(_, _, actual, expected)| actual.to_bits()==expected.to_bits()));
+    }
+
+    #[test]
+    fn exact_miss_uses_hybrid_fallback_without_comment_definition_bonus() {
+        use crate::{Embedder, SearchEngine, SearchRequest, SembleConfig};
+        use crate::source::SnapshotFile;
+        use std::sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}};
+
+        struct Toy(Arc<AtomicUsize>);
+        impl Embedder for Toy {
+            fn id(&self) -> &str { "ordinary-ts-fallback-documentation-fixture" }
+            fn dimensions(&self) -> usize { 2 }
+            fn encode(&self, texts: &[String]) -> crate::Result<Vec<Vec<f32>>> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(texts.iter().map(|_| vec![1.0,0.0]).collect())
+            }
+        }
+        let sources = [
+            ("src/a.ts", "export const reference = 'renderCard';"),
+            ("src/z.ts", "/*\nfunction renderCard(): number { return 1; }\n*/\nexport const example = 1;"),
+        ];
+        let mut parser = crate::language::parser_for("typescript").unwrap();
+        for (path, source) in sources {
+            let tree = parser.parse(source, None).unwrap();
+            assert!(!tree.root_node().has_error(), "ordinary legal TS {path}");
+            let chunks=crate::chunk::chunk_source(source,path,Some("typescript"),750);
+            assert_eq!(chunks.len(),1,"actual default chunk: {path}");
+            assert!(chunks[0].content.contains("renderCard"));
+            if path == "src/z.ts" {
+                let root=tree.root_node();
+                let mut cursor=root.walk();
+                let comment=root.named_children(&mut cursor)
+                    .find(|node|node.kind()=="comment").expect("actual block comment");
+                assert!(comment.utf8_text(source.as_bytes()).unwrap().contains("function renderCard"));
+            }
+            assert!(!crate::index::extract_definitions(&chunks).iter().any(|d|d.symbol=="renderCard"),
+                "#621 exact comment identity must be fixed before testing fallback");
+        }
+        let files = sources.map(|(path, source)| SnapshotFile {
+            relative_path: path.into(), bytes: source.as_bytes().to_vec(),
+        });
+        let calls=Arc::new(AtomicUsize::new(0));
+        let engine=SearchEngine::with_embedder(
+            SembleConfig::new("unused-virtual-ts-comment-fallback-cache"),
+            Arc::new(Toy(Arc::clone(&calls))),
+        );
+        let request=|| {
+            let mut q=SearchRequest::new("renderCard","unused-virtual-repo");
+            q.top_k=2; q.max_snippet_lines=None; q
+        };
+        let before=calls.load(Ordering::SeqCst);
+        let prepared=engine.prepare_snapshot(&files,None).unwrap();
+        let source_calls=calls.load(Ordering::SeqCst)-before;
+        assert_eq!(source_calls,2,"only local toy document encoding");
+        assert_eq!(prepared.files.iter().map(|file|file.chunks.len()).sum::<usize>(),2);
+        let loaded=crate::index::LoadedIndex::from_snapshot(prepared.clone()).unwrap();
+        assert!(loaded.lexical.exact_symbol("renderCard",&loaded.chunks,2).is_empty(),"actual exact miss");
+        let bytes=serde_json::to_string(&prepared).unwrap();
+
+        let before=calls.load(Ordering::SeqCst);
+        let fresh=engine.search_snapshot(request(),&files,&AtomicBool::new(false)).unwrap();
+        let fresh_calls=calls.load(Ordering::SeqCst)-before;
+        let before=calls.load(Ordering::SeqCst);
+        let roundtrip=engine.search_prepared_snapshot(
+            request(),serde_json::from_str(&bytes).unwrap(),&files,
+        ).unwrap();
+        let roundtrip_calls=calls.load(Ordering::SeqCst)-before;
+        assert_eq!(fresh_calls,source_calls+1,"one actual local query encoding after exact miss");
+        assert_eq!(roundtrip_calls,1,"prepared local fallback query encoding");
+
+        // RRF K=60: any pre-rerank score <=1/61, and the file-coherence
+        // bonus <=0.2*the maximum. One result per file, no path penalties here.
+        // With no actual definition, both ordinary scores must remain <=1.2/61.
+        let neutral_upper = 1.2_f32 / 61.0 + 1e-6;
+        let observed = [("fresh",fresh),("prepared",roundtrip)].into_iter().map(|(name,res)| {
+            let both=res.results.len()==2 &&
+                res.results.iter().any(|hit|hit.file_path=="src/a.ts") &&
+                res.results.iter().any(|hit|hit.file_path=="src/z.ts" &&
+                    hit.content.as_deref().is_some_and(|s|s.contains("function renderCard")));
+            let scores=res.results.iter().map(|hit|(hit.file_path.clone(),hit.score)).collect::<Vec<_>>();
+            let healthy=both && scores.iter().all(|(_,score)|*score>0.0 && *score<=neutral_upper);
+            (name,both,scores,healthy)
+        }).collect::<Vec<_>>();
+        eprintln!("ordinary TS exact miss fallback: fresh_calls={fresh_calls} prepared_calls={roundtrip_calls} results={observed:?}");
+        assert!(observed.iter().all(|(_,_,_,healthy)|*healthy));
+    }
+
 }

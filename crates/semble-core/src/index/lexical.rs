@@ -270,7 +270,7 @@ impl SymbolIndex {
     }
 }
 
-fn uses_typescript_comment_parser(chunk: &Chunk) -> bool {
+pub(crate) fn uses_typescript_comment_parser(chunk: &Chunk) -> bool {
     chunk.language.as_deref() == Some("typescript")
         && std::path::Path::new(&chunk.file_path)
             .extension()
@@ -282,7 +282,7 @@ fn uses_typescript_comment_parser(chunk: &Chunk) -> bool {
             })
 }
 
-fn typescript_block_comment_spans(
+pub(crate) fn typescript_block_comment_spans(
     parser: &mut tree_sitter::Parser,
     content: &str,
 ) -> Vec<(usize, usize)> {
