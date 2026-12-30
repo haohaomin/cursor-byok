@@ -1214,22 +1214,16 @@ fn subagent_input_id(
         images,
         focused,
         crate::cursor::tools::runtime::subagent_key(role),
-        user.thread_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| !id.is_empty()),
+        user.replay_thread(),
         scope,
     ))?;
     // Keep these independent of the text and each other. Empty metadata
     // must not change the identity of an ordinary retry.
-    let fork = user.forked_context.as_deref().filter(|s| !s.is_empty());
+    let fork = user.replay_fork();
     let sender = user
         .external_sender()
         .map(|s| (s.kind, &s.id, &s.display_name));
-    let appended = trailing
-        .into_iter()
-        .flat_map(|h| &h.messages)
-        .filter(|m| m.message.is_some())
+    let appended = input_ids::trailing_messages(trailing)
         .map(|m| BlobId::digest(&m.encode_to_vec()).to_base64())
         .collect::<Vec<_>>();
     if fork.is_some() || sender.is_some() || !appended.is_empty() {

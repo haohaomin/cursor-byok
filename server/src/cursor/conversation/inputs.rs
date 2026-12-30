@@ -3,7 +3,7 @@ use crate::{
     cursor::{
         checkpoint::SavedInputs,
         compile::RuntimeAction,
-        protocol::{events, proto::agent::v1 as pb},
+        protocol::{events, input_ids, proto::agent::v1 as pb},
         services::blob_sync::{ReplayBlobIds, ReplayFormat},
         transport::TransportHandle,
     },
@@ -71,10 +71,20 @@ pub(super) fn child_message(
 ) -> Option<ChildInput> {
     let mut user = user.clone();
     user.message_id.clear();
+    // Match subagent_input_id without rewriting the checkpoint or the
+    // original user message that Cursor displays.
+    user.thread_id = user.replay_thread().map(str::to_owned);
+    if user.replay_fork().is_none() {
+        user.forked_context = None;
+    }
+    let messages: Vec<_> = input_ids::trailing_messages(trailing).cloned().collect();
     let mut input = pb::UserMessageAction {
         user_message: Some(user),
         prepend_user_messages: prepended.to_vec(),
-        trailing_conversation_history: trailing.cloned(),
+        trailing_conversation_history: (!messages.is_empty()).then_some(pb::ConversationHistory {
+            messages,
+            replace_user_info: None,
+        }),
         ..Default::default()
     };
     input.retain_unconfirmed(|_| false);
@@ -85,6 +95,15 @@ pub(super) fn child_message(
     {
         message.rich_text = None;
         message.rich_text_blob_id = None;
+        // A committed injection is marked as a steer for the Cursor UI.
+        // Its original request may not have had that flag or empty fields.
+        message.turn_steer = None;
+        if message.prompt_reference_id.as_deref() == Some("") {
+            message.prompt_reference_id = None;
+        }
+        if message.sender.as_ref() == Some(&pb::MessageSender::default()) {
+            message.sender = None;
+        }
         if !message.text.is_empty() {
             let text = message.replay_text();
             let id = BlobId::digest(text.as_bytes());
@@ -242,6 +261,11 @@ fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &ReplayBlobIds
             file.cursor_position = None;
             file.total_lines = 0;
         }
+        if *ide == pb::invocation_context::IdeState::default() {
+            selected.invocation_context = None;
+        }
+    } else if selected.invocation_context.as_ref() == Some(&pb::InvocationContext::default()) {
+        selected.invocation_context = None;
     }
     Some(())
 }
@@ -467,15 +491,66 @@ impl Inputs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        cursor::protocol::input_ids,
-        model::{Origin, Role},
-    };
+    use crate::model::{Origin, Role};
 
     fn saved(id: &str) -> CanonicalMessage {
         let mut message = CanonicalMessage::text(id, Role::User, Origin::Runtime, "same text");
         message.runtime_event_id = input_ids::runtime_event_id(id);
         message
+    }
+
+    #[test]
+    fn child_retry_keeps_populated_trailing_messages_in_order() {
+        use pb::conversation_history_message::Message;
+        let key = |entries: &[Option<Message>], replace_user_info| {
+            let tail = pb::ConversationHistory {
+                messages: entries
+                    .iter()
+                    .cloned()
+                    .map(|message| pb::ConversationHistoryMessage { message })
+                    .collect(),
+                replace_user_info,
+            };
+            child_message(
+                &pb::UserMessage::default(),
+                &[],
+                Some(&tail),
+                &ReplayBlobIds::default(),
+            )
+            .unwrap()
+        };
+        let a = Some(Message::User(Default::default()));
+        let b = Some(Message::Assistant(Default::default()));
+        let both = key(&[a.clone(), b.clone()], None);
+        assert_eq!(both, key(&[a.clone(), None, b.clone()], Some(true)));
+        assert_ne!(both, key(std::slice::from_ref(&b), None));
+        assert_ne!(both, key(&[b, a], None));
+    }
+
+    #[test]
+    fn child_retry_ignores_delivery_markers_but_keeps_sender_and_prompt_identity() {
+        let ids = ReplayBlobIds::default();
+        let key = |user: &pb::UserMessage| child_message(user, &[], None, &ids).unwrap();
+        let mut user = pb::UserMessage {
+            text: "follow up".into(),
+            ..Default::default()
+        };
+        let sent = key(&user);
+        user.turn_steer = Some(true);
+        user.sender = Some(pb::MessageSender::default());
+        user.prompt_reference_id = Some(String::new());
+        user.selected_context = Some(pb::SelectedContext {
+            invocation_context: Some(pb::InvocationContext {
+                data: Some(pb::invocation_context::Data::IdeState(Default::default())),
+            }),
+            ..Default::default()
+        });
+        assert_eq!(sent, key(&user));
+        user.prompt_reference_id = Some("another prompt".into());
+        assert_ne!(sent, key(&user));
+        user.prompt_reference_id = None;
+        user.sender.as_mut().unwrap().kind = pb::message_sender::Kind::ProjectTeammate as i32;
+        assert_ne!(sent, key(&user));
     }
 
     #[test]

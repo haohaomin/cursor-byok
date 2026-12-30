@@ -6,6 +6,17 @@ use super::proto::agent::v1 as pb;
 use crate::store::BlobId;
 
 impl pb::UserMessage {
+    pub(crate) fn replay_thread(&self) -> Option<&str> {
+        self.thread_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+    }
+
+    pub(crate) fn replay_fork(&self) -> Option<&str> {
+        self.forked_context.as_deref().filter(|s| !s.is_empty())
+    }
+
     // Compare inline and referenced UTF-8 as decoded by Cursor. A hydrated
     // Blob may still begin with a second, literal U+FEFF. Its original byte
     // address distinguishes that case from an inline edit with a stale ID.
@@ -20,6 +31,17 @@ impl pb::UserMessage {
         }
         decoded
     }
+}
+
+// Trailing history is appended to an existing conversation. Only populated
+// entries are imported, and replace_user_info only applies to initial history.
+pub(crate) fn trailing_messages(
+    history: Option<&pb::ConversationHistory>,
+) -> impl Iterator<Item = &pb::ConversationHistoryMessage> {
+    history
+        .into_iter()
+        .flat_map(|h| &h.messages)
+        .filter(|m| m.message.is_some())
 }
 
 impl pb::UserMessageAction {

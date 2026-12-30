@@ -335,6 +335,57 @@ async fn child_after_turn_end_ignores_replayed_steer() {
 }
 
 #[tokio::test]
+async fn child_after_turn_end_uses_the_same_thread_fork_and_history_as_startup() {
+    for (thread, fork, turns) in [
+        (" thread ", "", 1),
+        ("other", "", 2),
+        ("thread", "new branch", 2),
+    ] {
+        let provider = fake_provider::FakeProvider::default();
+        provider.push(response("done", None));
+        provider.push(response("next", None));
+        let prompt = |thread: &str, fork: Option<&str>| {
+            let mut prompt = action("", "RETRY_504");
+            let Some(pb::conversation_action::Action::UserMessageAction(ref mut batch)) =
+                prompt.action
+            else {
+                unreachable!()
+            };
+            let user = batch.user_message.as_mut().unwrap();
+            user.thread_id = Some(thread.into());
+            user.forked_context = fork.map(str::to_owned);
+            batch.trailing_conversation_history = fork.map(|_| pb::ConversationHistory {
+                messages: vec![pb::ConversationHistoryMessage::default()],
+                ..Default::default()
+            });
+            prompt
+        };
+        let (_dir, registry, mut client) = setup_run(
+            &provider,
+            prompt("thread", None),
+            Some("generalPurpose".into()),
+        )
+        .await;
+        client
+            .replay_after_turn_end(pb::AgentClientMessage {
+                message: Some(pb::agent_client_message::Message::ConversationAction(
+                    prompt(thread, Some(fork)),
+                )),
+            })
+            .await;
+        let requests = provider.requests();
+        assert_eq!(requests.len(), turns, "thread={thread:?} fork={fork:?}");
+        assert_eq!(client.checkpoint.unwrap().turns.len(), turns);
+        assert!(requests
+            .last()
+            .unwrap()
+            .history
+            .starts_with(&requests[0].history));
+        registry.shutdown().await;
+    }
+}
+
+#[tokio::test]
 async fn child_after_turn_end_matches_text_first_decoded_during_a_live_followup() {
     let provider = fake_provider::FakeProvider::default();
     provider.push_pending();
