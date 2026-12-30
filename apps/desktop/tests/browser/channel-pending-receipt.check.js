@@ -10,8 +10,9 @@ async page => {
   return route.continue();
  });
  const results=[];
- for(const mode of ['late-edit-success','late-create-success','ordinary-success','late-edit-failure','ordinary-create-format','late-header-only-valid','late-header-only-invalid','late-create-invalid-disable']){
-  const disableAfter=mode==='late-create-invalid-disable',isCreate=mode==='late-create-success'||mode==='ordinary-create-format'||disableAfter,late=mode.startsWith('late-'),fails=mode==='late-edit-failure',headerOnly=mode.startsWith('late-header-only-')||disableAfter,invalid=mode==='late-header-only-invalid'||disableAfter;
+ for(const mode of ['late-edit-success','late-create-success','late-create-read-failure','late-edit-read-failure','late-header-only-read-failure','ordinary-success','late-edit-failure','ordinary-create-format','late-header-only-valid','late-header-only-invalid','late-create-invalid-disable']){
+  const disableAfter=mode==='late-create-invalid-disable',isCreate=mode.startsWith('late-create-')||mode==='ordinary-create-format',late=mode.startsWith('late-'),fails=mode==='late-edit-failure',headerOnly=mode.startsWith('late-header-only-')||disableAfter,invalid=mode==='late-header-only-invalid'||disableAfter;
+  const readFailure=mode.endsWith('-read-failure');
   const id='fictional-channel-receipt',originalName='Original synthetic receipt channel';
   const firstName='Submitted fictional change',lateName=headerOnly?firstName:'Later fictional edit';
   const firstUrl='https://fixture.invalid/submitted',lateUrl=headerOnly?firstUrl:'https://fixture.invalid/later',key='synthetic-only-not-a-key';
@@ -21,7 +22,7 @@ async page => {
   await page.getByRole('navigation').getByRole('link',{name:/^Cursor/}).waitFor();
   await page.evaluate(async ({isCreate,mode,fails,id,originalName,firstName,lateName,firstUrl,lateUrl,key,firstHeader,lateHeader,disableAfter})=>{
    if(!window.channelFixture||'__TAURI_INTERNALS__'in window)throw Error('Fictional web-only fixture required');
-   const f=window.channelFixture,original=window.fetch,p=window.channelPendingReceipt={attempts:[],blocked:[],release:null};
+   const f=window.channelFixture,original=window.fetch,p=window.channelPendingReceipt={attempts:[],blocked:[],release:null,failedReads:0};
    const seed={id,name:originalName,type:'openai',base_url:'https://fixture.invalid/original',api_key:key,use_full_url:false,openai_endpoint:'/v1/responses',custom_headers_enabled:false,custom_headers:{},model_hashes:[],sort_order:0,created_at_ms:1,updated_at_ms:1};
    f.catalog={selection:{mode:'all'},channels:isCreate?[]:[seed]};
    const planned=[{method:isCreate?'POST':'PUT',name:firstName,base:firstUrl,header:firstHeader,enabled:true,status:fails?503:isCreate?201:200},...(!mode.startsWith('late-')?[]:[{method:'PUT',name:lateName,base:lateUrl,header:disableAfter?firstHeader:lateHeader,enabled:!disableAfter,status:200}])];
@@ -43,12 +44,16 @@ async page => {
      }});
     }
     if(u.origin!==location.origin){p.blocked.push([method,u.pathname]);return Promise.resolve(Response.json({message:'External blocked'},{status:403}))}
+    if(mode.endsWith('-read-failure')&&u.pathname==='/__byok-api__/api/channels'&&p.attempts.length===1&&p.attempts[0].status&&!p.failedReads){
+     p.failedReads++;
+     return Promise.resolve(Response.json({message:'Synthetic catalog read failed after a committed write'},{status:503}));
+    }
     if(u.pathname==='/__byok-api__/api/settings/commit')return Promise.resolve(Response.json({model_id:'',prompt:'',prompt_locale:'zh-CN',default_prompt:'Synthetic default'}));
     return original(input,init);
    };
    const {appStore}=await import('/__byok-api__/src/shared/store/appStore.ts');
    await appStore.refresh();
-   p.snapshot=()=>({attempts:structuredClone(p.attempts),blocked:structuredClone(p.blocked),channels:f.catalog.channels.map(c=>({id:c.id,name:c.name,base:c.base_url,header:c.custom_headers['x-fixture-label']??null,enabled:c.custom_headers_enabled})),busy:appStore.getSnapshot().cursorBusy,shown:appStore.getSnapshot().modelChannels.channels.map(c=>({id:c.id,name:c.name,base:c.base_url,header:c.custom_headers['x-fixture-label']??null}))});
+   p.snapshot=()=>({failedReads:p.failedReads,attempts:structuredClone(p.attempts),blocked:structuredClone(p.blocked),channels:f.catalog.channels.map(c=>({id:c.id,name:c.name,base:c.base_url,header:c.custom_headers['x-fixture-label']??null,enabled:c.custom_headers_enabled})),busy:appStore.getSnapshot().cursorBusy,shown:appStore.getSnapshot().modelChannels.channels.map(c=>({id:c.id,name:c.name,base:c.base_url,header:c.custom_headers['x-fixture-label']??null}))});
   },{isCreate,mode,fails,id,originalName,firstName,lateName,firstUrl,lateUrl,key,firstHeader,lateHeader,disableAfter});
   await page.getByRole('navigation').getByRole('link',{name:/^Cursor/}).click();await page.waitForURL(u=>u.hash==='#/harness/cursor');
   const openExisting=label=>page.getByRole('button',{name:label+' · 0',exact:true}).locator('../..').getByRole('button',{name:'编辑渠道',exact:true}).click();
@@ -77,10 +82,29 @@ async page => {
   }
   await settle();const first=await snapshot();
   check(first.attempts.length===1&&first.attempts[0].status===(fails?503:isCreate?201:200),'Expected first fictional receipt was not consumed');
+  check(first.failedReads===(readFailure?1:0),'Expected failed catalog refresh after the first write');
+  if(readFailure)check(isCreate?first.shown.length===0:first.shown[0]?.name===originalName,'Expected the previous catalog to survive a failed read');
   const open=await dialog.isVisible();
   const retained=open?{name:await name.inputValue(),base:await address.inputValue(),headerLate:await hasHeader(invalid?invalidMarker:lateHeader),editing:await page.getByRole('dialog',{name:'编辑渠道',exact:true}).count()===1,saveEnabled:await save.isEnabled()}:null;
   let retry=null,discarded=null,validation=null,staleFallback=null;
   if(late&&open&&retained.name===lateName&&retained.base===lateUrl&&retained.headerLate&&retained.editing&&retained.saveEnabled){
+   if(readFailure){
+    await name.fill(lateName+' temporary');await name.fill(lateName);
+    check(await save.isEnabled()&&await address.inputValue()===lateUrl&&await hasHeader(lateHeader),'Input after a failed refresh used the pre-save catalog');
+   }
+   if(mode==='late-edit-read-failure'){
+    const refreshName=value=>page.evaluate(async value=>{
+     window.channelFixture.catalog.channels[0].name=value;
+     const {appStore}=await import('/__byok-api__/src/shared/store/appStore.ts');
+     await appStore.refresh();
+    },value);
+    await refreshName('Concurrent synthetic rename');
+    await dialog.getByRole('alert').waitFor();
+    check(await save.isDisabled()&&await name.inputValue()===lateName&&(await snapshot()).attempts.length===1,'A later successful read must still expose a real conflict');
+    await refreshName(firstName);
+    await dialog.getByRole('alert').waitFor({state:'hidden'});
+    check(await save.isEnabled()&&await name.inputValue()===lateName,'Resolved conflict must restore explicit retry');
+   }
    if(invalid){
     await save.click();await dialog.getByRole('alert').getByText('自定义 Headers 必须是有效 JSON',{exact:true}).waitFor();
     validation={noNewWrite:(await snapshot()).attempts.length===1,rawRetained:await hasHeader(invalidMarker),saveEnabled:await save.isEnabled()};

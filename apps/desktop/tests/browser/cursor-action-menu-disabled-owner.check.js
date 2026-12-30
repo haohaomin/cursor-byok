@@ -150,7 +150,7 @@ async page=>{
       return {hash:a.hash,reads:a.reads.map(x=>({...x})),pending:a.pending?.rec.number??null,calls:a.calls,
         guard:{denied:a.denied,blocked:a.blocked,armed:a.armed,down:a.down,up:a.up,clicks:a.clicks,keys:a.keys,keyups:a.keyups,
           focusEvents:a.focusEvents,privileged:a.privileged,inputEvents:a.inputEvents,submits:a.submits,fetchAssignments:a.fetchAssignments},
-        authority:{busy:s.busy,cursorBusy:s.cursorBusy,error:s.error,confirmed:!("modelChannelsConfirmed" in s)||s.modelChannelsConfirmed===true,
+        authority:{busy:s.busy,cursorBusy:s.cursorBusy,error:s.error,confirmed:s.modelChannelsReadId>0,
           models:s.models.map(m=>({hash:m.model_hash,name:m.display_name,type:m.type,created:m.created_at_ms,updated:m.updated_at_ms,metadata:m.tooltip_data})),
           channels:s.modelChannels.channels.map(c=>({id:c.id,name:c.name,type:c.type,hashes:c.model_hashes,created:c.created_at_ms,updated:c.updated_at_ms})),
           selection:s.modelChannels.selection.mode,ca:s.cursorHarness?.ca??null,configured:s.cursorHarness?.configured_models??null,
@@ -237,7 +237,7 @@ async page=>{
       await page.waitForFunction(async empty=>{
         const a=window.actionMenuReadAudit,r=a.reads[1];if(!r?.released||!r.consumed||r.parseCount!==1||a.pending)return false;
         const {appStore}=await import("/__byok-api__/src/shared/store/appStore.ts"),s=appStore.getSnapshot();
-        return !s.busy&&!s.cursorBusy&&(!("modelChannelsConfirmed" in s)||s.modelChannelsConfirmed)&&
+        return !s.busy&&!s.cursorBusy&&(s.modelChannelsReadId>0)&&
           s.models.length===(empty?0:1)&&s.cursorHarness?.configured_models===(empty?0:1)&&
           (empty||s.models[0].model_hash===a.hash&&s.models[0].updated_at_ms===200);
       },mode.empty,{timeout:30000});

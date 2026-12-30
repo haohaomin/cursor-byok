@@ -109,7 +109,7 @@ async function(page){
       const a=window.publicationIdentityAudit,{appStore}=await import("/__byok-api__/src/shared/store/appStore.ts"),s=appStore.getSnapshot();
       return {mode:a.mode.id,receipts:a.receipts.map(x=>({...x})),denied:a.denied,blocked:a.blocked,assignments:a.assignments,keys:a.keys,keyups:a.keyups,
         clicks:a.clicks,privileged:a.privileged,inputEvents:a.inputEvents,submits:a.submits,pointer:a.pointer,route:location.hash,
-        authority:{busy:s.busy,cursorBusy:s.cursorBusy,error:s.error,confirmed:!("modelChannelsConfirmed" in s)||s.modelChannelsConfirmed,
+        authority:{busy:s.busy,cursorBusy:s.cursorBusy,error:s.error,confirmed:s.modelChannelsReadId>0,
           selected:s.modelChannels.selection,groups:s.modelChannels.channels.map(c=>({id:c.id,name:c.name,modelCount:c.model_hashes.length})),
           modelCount:s.models.length,plugins:s.plugins.length,ca:s.cursorHarness?.ca??null,configured:s.cursorHarness?.configured_models??null,
           enabled:s.cursorHarness?.enabled_models??null,integration:s.cursorHarness?.integration??null}};

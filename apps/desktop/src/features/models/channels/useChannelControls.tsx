@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, ApiRequestError, type Model, type ModelChannel, type ModelChannelCatalog, type ModelChannelSelection } from "../../../shared/api";
+import { api, ApiRequestError, type Model, type ModelChannel, type ModelChannelSelection } from "../../../shared/api";
 import { appStore, useAppStore } from "../../../shared/store/appStore";
 import { ModelSelect } from "../../../shared/ui/ModelSelect";
 import { Select } from "../../../shared/ui/Select";
@@ -76,6 +76,7 @@ type ChannelEditorSession = {
   id?: string;
   headers: JsonEditorSession;
   base?: ChannelDraftBase;
+  readIdAtReceipt?: number;
   draft: ChannelDraft;
   conflicts: readonly ChannelDraftConflict[];
   saveError?: string;
@@ -85,7 +86,8 @@ type ChannelEditorSession = {
 
 
 export function useChannelControls() {
-  const { modelChannels, modelChannelsConfirmed, models, cursorBusy, busy } = useAppStore();
+  const { modelChannels, modelChannelsReadId, models, cursorBusy, busy } = useAppStore();
+  const modelChannelsConfirmed = modelChannelsReadId > 0;
   const message = useMessage();
   const [editor, setEditor] = useState<ChannelEditorView | null>(null);
   const editorSession = useRef<ChannelEditorSession | null>(null);
@@ -124,8 +126,12 @@ export function useChannelControls() {
     publishEditor(session);
   };
 
-  const reconcileEditor = (session: ChannelEditorSession, catalog: ModelChannelCatalog) => {
+  const reconcileEditor = (session: ChannelEditorSession) => {
     if (editorSession.current !== session || !session.base || session.submitting) return;
+    // A failed refresh retains the pre-save catalog. Only a newer accepted
+    // read can contradict the receipt, even if model membership changed locally.
+    const { modelChannels: catalog, modelChannelsReadId } = appStore.getSnapshot();
+    if (session.readIdAtReceipt === modelChannelsReadId) return;
     const before = session.draft;
     const rebased = rebaseChannelDraft(session.base, before, catalog.channels.find(channel => channel.id === session.id));
     session.base = rebased.base;
@@ -149,8 +155,8 @@ export function useChannelControls() {
 
   useLayoutEffect(() => {
     const session = editorSession.current;
-    if (session && !session.submitting) reconcileEditor(session, modelChannels);
-  }, [modelChannels, editor?.headers]);
+    if (session && !session.submitting) reconcileEditor(session);
+  }, [modelChannelsReadId, editor?.headers]);
   const [deleting, setDeleting] = useState<DeleteScope | null>(null);
   const deleteScopeCurrent = deleting === null || matchesDeleteScope(deleting, modelChannels.channels);
   useEffect(() => {
@@ -315,7 +321,7 @@ export function useChannelControls() {
     if (!editor || !session || session.headers !== editor.headers || session.submitting) return;
     const snapshot = appStore.getSnapshot();
     if (snapshot.cursorBusy) return;
-    reconcileEditor(session, snapshot.modelChannels);
+    reconcileEditor(session);
     if (session.conflicts.length > 0) return; // no actual PUT if current target/conflict changed
     setSessionSaveError(session);
     const submittedDraft = session.draft;
@@ -326,6 +332,7 @@ export function useChannelControls() {
       let receipt: ModelChannel | undefined;
       const saved = await change(async () => {
         receipt = submittedId ? await api.updateChannel(submittedId, input) : await api.createChannel(input);
+        session.readIdAtReceipt = appStore.getSnapshot().modelChannelsReadId;
       }, error => setSessionSaveError(session, error));
       if (!saved || !receipt || editorSession.current !== session) return;
       if (sameChannelDraft(submittedDraft, session.draft)) {
@@ -348,7 +355,7 @@ export function useChannelControls() {
       message(error);
     } finally {
       session.submitting = false;
-      if (editorSession.current === session) reconcileEditor(session, appStore.getSnapshot().modelChannels);
+      if (editorSession.current === session) reconcileEditor(session);
     }
   };
   const selection = modelChannels.selection;
@@ -362,7 +369,7 @@ export function useChannelControls() {
     ] : [{ value: "", label: busy ? t("加载中…") : t("来源不可用") }]}
     onChange={(value) => {
       const latest = appStore.getSnapshot();
-      if (!modelChannelsConfirmed || !latest.modelChannelsConfirmed || latest.cursorBusy) return;
+      if (!modelChannelsConfirmed || !latest.modelChannelsReadId || latest.cursorBusy) return;
       const next: ModelChannelSelection = value === "all" || value === "none" ? { mode: value } : { mode: "channel", channel_id: value };
       void change(() => api.selectChannel(next));
     }} />;
@@ -382,7 +389,7 @@ export function useChannelControls() {
         const session = editorSession.current;
         if (!session || session.headers !== editor.headers || session.applyingRemoteHeaders) return;
         session.draft = draft;
-        if (!session.submitting) reconcileEditor(session, appStore.getSnapshot().modelChannels);
+        if (!session.submitting) reconcileEditor(session);
         publishEditor(session);
       }} />
     </Modal>}
