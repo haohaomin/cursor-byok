@@ -193,6 +193,96 @@ async function waitForRequest(requests, count) {
   assert.equal(requests.length, count);
 }
 
+const presence = (id = "fixture.plugin") => appStore.getSnapshot().pluginPresence.get(id);
+
+test("plugin presence survives metadata updates but not a published disappearance and readdition", async () => {
+  const original = presence();
+  assert.equal(typeof original, "symbol");
+  const extra = { ...snapshot("extra")[0], id: "fixture.other" };
+  api.plugins = async () => [...snapshot("changed"), extra];
+  await appStore.refreshPlugins();
+  const other = presence(extra.id);
+  assert.equal(presence(), original);
+  assert.equal(typeof other, "symbol");
+  api.plugins = async () => [extra];
+  await appStore.refreshPlugins();
+  assert.equal(presence(), undefined);
+  assert.equal(presence(extra.id), other);
+  api.plugins = async () => [...snapshot("replacement"), extra];
+  await appStore.refreshPlugins();
+  assert.equal(typeof presence(), "symbol");
+  assert.notEqual(presence(), original);
+  assert.equal(presence(extra.id), other);
+});
+
+test("pending and failed plugin list reads retain the published presence", async () => {
+  const original = presence();
+  assert.equal(typeof original, "symbol");
+  const reads = deferSnapshots();
+  const pending = appStore.refreshPlugins();
+  assert.equal(presence(), original);
+  reads[0].reject(new Error("synthetic unavailable"));
+  await pending;
+  assert.equal(appStore.getSnapshot().pluginListRead.status, "unavailable");
+  assert.equal(presence(), original);
+  assert.equal(appStore.getSnapshot().pluginBatches.size, 0);
+  api.plugins = async () => snapshot("recovered");
+  await appStore.refreshPlugins();
+  assert.equal(presence(), original);
+});
+
+test("an obsolete empty plugin read cannot retire a currently present plugin", async () => {
+  const original = presence();
+  assert.equal(typeof original, "symbol");
+  const reads = deferSnapshots();
+  const older = appStore.refreshPlugins();
+  const newer = appStore.refreshPlugins();
+  reads[1].resolve(snapshot("newest"));
+  await newer;
+  reads[0].resolve([]);
+  await older;
+  assert.equal(appStore.getSnapshot().plugins[0].name, "newest");
+  assert.equal(presence(), original);
+});
+
+test("a confirmed reset clears presence and an obsolete read cannot resurrect it", async () => {
+  const original = presence();
+  assert.equal(typeof original, "symbol");
+  const reads = deferSnapshots();
+  const older = appStore.refreshPlugins();
+  await appStore.resetPlugins();
+  assert.equal(appStore.getSnapshot().pluginPresence.size, 0);
+  reads[0].resolve(snapshot("obsolete"));
+  await older;
+  assert.equal(presence(), undefined);
+  api.plugins = async () => snapshot("reinstalled");
+  await appStore.refreshPlugins();
+  assert.equal(typeof presence(), "symbol");
+  assert.notEqual(presence(), original);
+});
+
+test("a refused reset and successful directory recovery retain the same plugin presence", async () => {
+  const original = presence();
+  assert.equal(typeof original, "symbol");
+  api.resetPlugins = async () => { throw new Error("synthetic reset refusal"); };
+  api.plugins = async () => snapshot("still present");
+  assert.equal(await appStore.resetPlugins(), "synthetic reset refusal");
+  assert.equal(presence(), original);
+});
+
+test("automation receipt metadata and a failed read do not retire a plugin visit", async () => {
+  api.plugins = async () => automationDirectory();
+  await appStore.refreshPlugins();
+  const original = presence();
+  assert.equal(typeof original, "symbol");
+  api.setPluginDailyActionEnabled = async () => ({ enabled: true });
+  api.plugins = async () => { throw new Error("synthetic unavailable"); };
+  await appStore.setPluginDailyActionEnabled(schedule("a"), true);
+  assert.deepEqual(savedSchedules(), [true, false]);
+  assert.equal(appStore.getSnapshot().pluginListRead.status, "unavailable");
+  assert.equal(presence(), original);
+});
+
 test("an older plugin snapshot cannot replace a newer one", async () => {
   const requests = deferSnapshots();
   const older = appStore.refreshPlugins();

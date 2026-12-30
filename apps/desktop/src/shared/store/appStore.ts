@@ -56,6 +56,7 @@ export type AppSnapshot = {
   cursorBusy: boolean;
   pluginRuntime: PluginRuntimeStatus | null;
   plugins: PluginDescriptor[];
+  pluginPresence: ReadonlyMap<string, symbol>;
   pendingAutomations: ReadonlyMap<string, symbol>;
   pluginBatches: ReadonlyMap<string, BatchActionTarget[]>;
   pluginListRead: PluginListRead;
@@ -110,6 +111,7 @@ let snapshot: AppSnapshot = {
   cursorBusy: false,
   pluginRuntime: null,
   plugins: [],
+  pluginPresence: new Map(),
   pendingAutomations: new Map(),
   pluginBatches: new Map(),
   pluginListRead: { status: "pending", generation: 0, previous: null },
@@ -148,7 +150,12 @@ function update(patch: Partial<AppSnapshot>) {
       modelTestScopes: reconcileModelTestScopes(snapshot.modelTestScopes, patch.models),
     };
   }
-  snapshot = { ...snapshot, ...patch };
+  // Cached routes may miss intermediate successful directory publications.
+  // Keep each identity only while the same plugin ID is continuously present.
+  // Failed reads do not replace plugins, so these visits remain valid.
+  const pluginPresence = patch.plugins === undefined ? snapshot.pluginPresence
+    : new Map(patch.plugins.map((plugin) => [plugin.id, snapshot.pluginPresence.get(plugin.id) ?? Symbol()] as const));
+  snapshot = { ...snapshot, ...patch, pluginPresence };
   listeners.forEach((listener) => listener());
 }
 

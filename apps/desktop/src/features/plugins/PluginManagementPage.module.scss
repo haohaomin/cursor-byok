@@ -79,6 +79,17 @@
   border-color: color-mix(in srgb, var(--vscode-testing-iconPassed, #73c991) 28%, transparent);
 }
 
+// These labels communicate status rather than disabled control state.
+@media not all and (forced-colors: active) {
+  :where(:root[data-theme="default-light"]) .stateBadge {
+    color: color-mix(in srgb, var(--vscode-descriptionForeground) 70%, var(--vscode-foreground));
+  }
+  :where(:root[data-theme="default-light"]) .stateReady {
+    color: color-mix(in srgb, var(--vscode-foreground) 60%, var(--vscode-testing-iconPassed, #73c991));
+  }
+}
+
+
 .pluginMeta {
   display: flex;
   align-items: center;

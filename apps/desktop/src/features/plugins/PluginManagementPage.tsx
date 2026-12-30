@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { api, packagedDesktop, pluginText, type PluginDescriptor, type PluginImportFile, type PluginRuntimePhase, type PluginRuntimeStatus } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
 import { DestructiveConfirm } from "../../shared/ui/DestructiveConfirm";
@@ -13,12 +14,14 @@ import { useMessage } from "../../shared/ui/message";
 import { TruncatedButton } from "../../shared/ui/TruncatedButton";
 import { PluginAddPanel, PluginSettingsPanel } from "./PluginResourcePanels";
 import styles from "./PluginManagementPage.module.scss";
-import { PluginBatchAction } from "./PluginBatchAction";
+import { batchActionLabel, PluginBatchAction } from "./PluginBatchAction";
 import { PluginInstallAction } from "./PluginInstallAction";
 
 export function PluginManagementPage() {
   useI18n();
-  const { pluginRuntime, plugins, pluginListRead } = useAppStore();
+  const { active, _cacheKey } = useKeepAliveContext();
+  const routeActive = !_cacheKey || active;
+  const { pluginRuntime, plugins, pluginListRead, pluginPresence } = useAppStore();
   const [resetOpen, setResetOpen] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const [installing, setInstalling] = useState(false);
@@ -26,7 +29,7 @@ export function PluginManagementPage() {
   const message = useMessage();
   const [progressOpen, setProgressOpen] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [selected, setSelected] = useState<{ pluginId: string; mode: "add" | "settings" } | null>(null);
+  const [selected, setSelected] = useState<{ pluginId: string; mode: "add" | "settings"; presence: symbol } | null>(null);
   // A cached route can disappear temporarily without canceling the selected
   // dialog. An explicit close or replacement retires that exact visit.
   const selectedVisit = useRef<typeof selected>(null);
@@ -35,18 +38,33 @@ export function PluginManagementPage() {
     setSelected(next);
   };
   const isCurrentVisit = () => selected !== null && selectedVisit.current === selected &&
-    appStore.getSnapshot().plugins.some((plugin) => plugin.id === selected.pluginId);
+    appStore.getSnapshot().pluginPresence.get(selected.pluginId) === selected.presence;
   const cancelRequested = useRef(false);
+  const cancelAttempt = useRef<symbol | null>(null);
+  const [cancelRetryEpoch, setCancelRetryEpoch] = useState(0);
   const runtimePollPending = useRef(false);
-  const selectedPlugin = selected ? plugins.find((plugin) => plugin.id === selected.pluginId) ?? null : null;
+  const selectedPlugin = selected && pluginPresence.get(selected.pluginId) === selected.presence
+    ? plugins.find((plugin) => plugin.id === selected.pluginId) ?? null : null;
+
+  useEffect(() => {
+    // A successful disappearance retires the visit even if the same ID
+    // returned while this route was hidden. Failed reads preserve presence.
+    if (selected && !selectedPlugin && selectedVisit.current === selected) selectPlugin(null);
+  }, [selected, selectedPlugin]);
 
   useEffect(() => {
     if (!pluginRuntime) void appStore.refreshPluginRuntime();
   }, [pluginRuntime]);
 
   useEffect(() => {
+    // Reopen only an active page whose current runtime is still initializing.
+    // A rejected cancellation received while hidden changes the local intent,
+    // not the portal; the active visit can recover it when the user returns.
+    if (routeActive && !resetting && pluginRuntime?.state === "initializing" && !cancelRequested.current) setProgressOpen(true);
+  }, [routeActive, pluginRuntime?.state, resetting, cancelRetryEpoch]);
+
+  useEffect(() => {
     if (resetting || pluginRuntime?.state !== "initializing") return;
-    if (!cancelRequested.current) setProgressOpen(true);
     const timer = window.setInterval(() => {
       // A slow read may outlive this effect when the cached page is hidden.
       if (runtimePollPending.current) return;
@@ -56,8 +74,25 @@ export function PluginManagementPage() {
     return () => window.clearInterval(timer);
   }, [pluginRuntime?.state, resetting]);
 
+  const requestRuntimeCancel = async () => {
+    if (!cancelRequested.current || cancelAttempt.current !== null ||
+        appStore.getSnapshot().pluginRuntime?.state !== "initializing") return;
+    const attempt = Symbol();
+    cancelAttempt.current = attempt;
+    const receipt = await appStore.cancelPluginRuntimeInitialization();
+    // Acknowledgement can still say initializing. Do not reopen or send a
+    // second cancellation for that successful intent while stopping settles.
+    if (cancelAttempt.current !== attempt || receipt !== null) return;
+    // A ready or otherwise terminal authoritative state needs no retry.
+    if (appStore.getSnapshot().pluginRuntime?.state !== "initializing") return;
+    cancelAttempt.current = null;
+    cancelRequested.current = false;
+    setCancelRetryEpoch(current => current + 1);
+  };
+
   const initialize = async () => {
     if (starting || resetting) return;
+    cancelAttempt.current = null;
     cancelRequested.current = false;
     setStarting(true);
     setProgressOpen(true);
@@ -66,7 +101,7 @@ export function PluginManagementPage() {
     if (!status) {
       setProgressOpen(false);
     } else if (cancelRequested.current && status.state === "initializing") {
-      void appStore.cancelPluginRuntimeInitialization();
+      void requestRuntimeCancel();
     }
   };
 
@@ -74,7 +109,7 @@ export function PluginManagementPage() {
     setProgressOpen(false);
     cancelRequested.current = true;
     if (pluginRuntime?.state === "initializing") {
-      void appStore.cancelPluginRuntimeInitialization();
+      void requestRuntimeCancel();
     }
   };
 
@@ -83,6 +118,7 @@ export function PluginManagementPage() {
     setResetting(true);
     setResetError(null);
     setProgressOpen(false);
+    cancelAttempt.current = null;
     cancelRequested.current = true;
     const error = await appStore.resetPlugins();
     setResetting(false);
@@ -96,14 +132,20 @@ export function PluginManagementPage() {
 
   const content = pluginRuntime?.state === "ready"
     ? <PluginCards plugins={plugins} status={pluginListStatus(pluginListRead)}
-      onOpen={(pluginId, mode) => selectPlugin({ pluginId, mode })} />
+      onOpen={(pluginId, mode) => {
+        const presence = pluginPresence.get(pluginId);
+        if (presence && appStore.getSnapshot().pluginPresence.get(pluginId) === presence) {
+          selectPlugin({ pluginId, mode, presence });
+        }
+      }} />
     : <RuntimeGate status={pluginRuntime} starting={starting || resetting} onInitialize={() => void initialize()} />;
   const directoryHint = pluginRuntime?.state === "ready" && !packagedDesktop
     ? t("请在桌面应用中选择插件目录")
     : undefined;
-  const estimatedHeight = plugins.length > 0
-    ? Math.max(320, Math.ceil(plugins.length / 3) * 180)
-    : 320;
+  // This is one stable virtual section. Changing its estimate on a catalogue
+  // refresh resets the virtual list's scroll position; the measured height
+  // already follows the actual card content through ResizeObserver.
+  const estimatedHeight = useRef(Math.max(320, Math.ceil(plugins.length / 3) * 180)).current;
 
   return <>
     <PageActions>
@@ -213,9 +255,10 @@ function PluginCard({ plugin, onOpen }: {
   onOpen: (pluginId: string, mode: "add" | "settings") => void;
 }) {
   const { locale } = useI18n();
-  const { ports, pluginBatches } = useAppStore();
+  const { pluginBatches } = useAppStore();
   const message = useMessage();
-  const importInput = useRef<HTMLInputElement>(null);
+  const importInputs = useRef(new Map<string, HTMLInputElement>());
+  const importLocked = useRef(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const configured = plugin.providers.some((provider) => provider.configured);
@@ -226,19 +269,70 @@ function PluginCard({ plugin, onOpen }: {
   const canManage = configured || accountCount > 0 || modelCount > 0
     || plugin.providers.some((provider) => provider.hasModels && !provider.resourceType);
   const subtitle = plugin.providers.map((provider) => pluginText(provider.displayName, locale)).join(" · ") || plugin.id;
-  const importResource = plugin.resources.find((resource) => resource.import);
-  const exportResource = plugin.resources.find((resource) => resource.canExport && resource.resources.length > 0);
+  const importResourcesAvailable = plugin.resources.filter((resource) => resource.import);
+  const importGroups = importResourcesAvailable.map((resource) => ({
+    type: resource.type,
+    name: pluginText(resource.displayName, locale).replace(/\s+/g, " ").trim() || resource.type,
+  }));
+  const duplicateImportNames = new Set(importGroups.map(({ name }) => name.normalize("NFKC").toLocaleLowerCase(locale))).size !== importGroups.length;
+  const primaryImportGroup = importGroups[0];
+  const importLabel = (group: (typeof importGroups)[number]) => {
+    const action = importing ? t("正在导入…") : t("批量导入");
+    return importGroups.length === 1 ? action : `${action}: ${group.name}${duplicateImportNames ? ` (${group.type})` : ""}`;
+  };
+  const exportResourcesAvailable = plugin.resources.filter((resource) => resource.canExport && resource.resources.length > 0);
+  const exportGroups = exportResourcesAvailable.map((resource) => ({
+    type: resource.type,
+    name: pluginText(resource.displayName, locale).replace(/\s+/g, " ").trim() || resource.type,
+  }));
+  // A displayed group name need not be unique, even in one plugin. Qualify
+  // every multi-group name when there is a collision, including literal suffixes.
+  const duplicateExportNames = new Set(exportGroups.map(({ name }) => name.normalize("NFKC").toLocaleLowerCase(locale))).size !== exportGroups.length;
   const moreButton = useRef<HTMLButtonElement>(null);
-  const [batchAction, setBatchAction] = useState<BatchActionTarget | null>(null);
+  const [batchAction, setBatchAction] = useState<{ target: BatchActionTarget; qualified: boolean } | null>(null);
+  const batchTargets = (pluginBatches.get(plugin.id) ?? []).filter(({ resource }) => resource.resources.length);
+  const qualifiedBatches = new Set<BatchActionTarget["identity"]>();
+  // A collision can also be a literal action name matching a qualified label.
+  // Only qualify colliding entries, using the stable resource/action pair.
+  for (;;) {
+    const byName = new Map<string, BatchActionTarget[]>();
+    for (const target of batchTargets) {
+      const label = batchActionLabel(target, locale, qualifiedBatches.has(target.identity));
+      const name = label.normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase(locale);
+      const peers = byName.get(name) ?? [];
+      peers.push(target);
+      byName.set(name, peers);
+    }
+    const before = qualifiedBatches.size;
+    for (const peers of byName.values()) {
+      if (peers.length > 1) for (const target of peers) qualifiedBatches.add(target.identity);
+    }
+    if (qualifiedBatches.size === before) break;
+  }
 
-  const importFiles = async (files: FileList | null) => {
-    if (!files?.length || !importResource) return;
+  const currentImportResource = (resourceType: string) => appStore.getSnapshot().plugins
+    .find((item) => item.id === plugin.id)?.resources.find((resource) => resource.type === resourceType && resource.import);
+  const openImport = (resourceType: string) => {
+    const input = importInputs.current.get(resourceType);
+    if (!importLocked.current && currentImportResource(resourceType) && input?.isConnected) input.click();
+  };
+  const importFiles = async (resourceType: string, input: HTMLInputElement) => {
+    const files = Array.from(input.files ?? []);
+    if (!files.length) return;
+    if (importLocked.current || importInputs.current.get(resourceType) !== input || !currentImportResource(resourceType)) {
+      input.value = "";
+      return;
+    }
+    importLocked.current = true;
     setImporting(true);
     try {
       const entries: PluginImportFile[] = await Promise.all(
-        [...files].map(async (file) => ({ name: file.name, content: await file.text() })),
+        files.map(async (file) => ({ name: file.name, content: await file.text() })),
       );
-      const result = await api.importPluginResources(plugin.id, importResource.type, entries);
+      // A descriptor refresh may remove or replace the chosen input while files
+      // are read. Its replacement, even with the same type, did not select them.
+      if (importInputs.current.get(resourceType) !== input || !currentImportResource(resourceType)) return;
+      const result = await api.importPluginResources(plugin.id, resourceType, entries);
       await appStore.refreshPlugins();
       const summary = t("导入完成：新增 {added}，更新 {updated}", { added: result.added, updated: result.updated });
       const notices = [...result.warnings];
@@ -253,17 +347,20 @@ function PluginCard({ plugin, onOpen }: {
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause), { duration: 5000 });
     } finally {
+      input.value = "";
+      importLocked.current = false;
       setImporting(false);
-      if (importInput.current) importInput.current.value = "";
     }
   };
 
-  const exportResources = async () => {
+  const exportResources = async (resourceType: string) => {
+    const exportResource = appStore.getSnapshot().plugins.find((item) => item.id === plugin.id)?.resources
+      .find((resource) => resource.type === resourceType && resource.canExport && resource.resources.length > 0);
     if (!exportResource || exporting) return;
     setExporting(true);
     try {
       if (packagedDesktop) {
-        await api.openExternalUrl(api.pluginResourceExportUrl(ports.service_port, plugin.id, exportResource.type));
+        await api.openExternalUrl(api.pluginResourceExportUrl(plugin.id, exportResource.type));
       } else {
         // A standalone browser has no desktop bridge. Use its own management
         // origin, which may not be the same host or port as the service.
@@ -288,32 +385,27 @@ function PluginCard({ plugin, onOpen }: {
   };
 
   const moreItems: ActionMenuItem[] = [
-    ...(pluginBatches.get(plugin.id) ?? []).filter(({ resource }) => resource.resources.length)
-      .map((target) => ({
+    ...batchTargets.map((target) => {
+      const qualified = qualifiedBatches.has(target.identity);
+      return {
         id: `batch:${target.resource.type}:${target.action.id}`,
-        label: t("批量 {action}", { action: pluginText(target.action.displayName, locale) }),
-        disabled: importing || batchAction !== null, onSelect: () => setBatchAction(target),
-      })),
-    ...(importResource
-      ? [
-          {
-            id: "import",
-            label: importing ? t("正在导入…") : t("批量导入"),
-            disabled: importing,
-            onSelect: () => importInput.current?.click(),
-          },
-        ]
-      : []),
-    ...(exportResource
-      ? [
-          {
-            id: "export",
-            label: t("批量导出"),
-            disabled: exporting,
-            onSelect: () => void exportResources(),
-          },
-        ]
-      : []),
+        label: batchActionLabel(target, locale, qualified),
+        disabled: importing || batchAction !== null, onSelect: () => setBatchAction({ target, qualified }),
+      };
+    }),
+    ...importGroups.map((group) => ({
+      id: `import:${group.type}`,
+      label: importLabel(group),
+      disabled: importing,
+      onSelect: () => openImport(group.type),
+    })),
+    ...exportGroups.map(({ type, name }) => ({
+      id: `export:${type}`,
+      label: exportGroups.length === 1 ? t("批量导出")
+        : `${t("批量导出")}: ${name}${duplicateExportNames ? ` (${type})` : ""}`,
+      disabled: exporting,
+      onSelect: () => void exportResources(type),
+    })),
     ...(plugin.version
       ? [{ id: "version", type: "text" as const, label: `v${plugin.version}` }]
       : []),
@@ -321,7 +413,7 @@ function PluginCard({ plugin, onOpen }: {
 
   return (
     <Card className={styles.pluginCard}>
-      {batchAction && <PluginBatchAction pluginId={plugin.id} target={batchAction} returnFocus={() => moreButton.current} onClose={() => setBatchAction(null)} />}
+      {batchAction && <PluginBatchAction pluginId={plugin.id} target={batchAction.target} qualified={batchAction.qualified} returnFocus={() => moreButton.current} onClose={() => setBatchAction(null)} />}
       <div className={styles.pluginCardTop}>
         <img className={styles.pluginIcon} src={plugin.icon} alt="" />
         <div className={styles.pluginIdentity}>
@@ -351,17 +443,17 @@ function PluginCard({ plugin, onOpen }: {
           variant="primary"
           label={t("添加账号")}
           onClick={() => onOpen(plugin.id, "add")}
-        /> : importResource && <TruncatedButton
+        /> : primaryImportGroup && <TruncatedButton
           size="small"
           variant="primary"
-          label={importing ? t("正在导入…") : t("批量导入")}
+          label={importLabel(primaryImportGroup)}
           disabled={importing}
-          onClick={() => importInput.current?.click()}
+          onClick={() => openImport(primaryImportGroup.type)}
         />}
         {canManage && (
           <TruncatedButton
             size="small"
-            variant={hasInteractiveAdd || importResource ? "secondary" : "primary"}
+            variant={hasInteractiveAdd || primaryImportGroup ? "secondary" : "primary"}
             label={hasResources ? t("账号管理") : t("模型管理")}
             onClick={() => onOpen(plugin.id, "settings")}
           />
@@ -371,16 +463,20 @@ function PluginCard({ plugin, onOpen }: {
             <ActionMenu label={t("更多")} triggerRef={moreButton} items={moreItems} />
           </span>
         )}
-        {importResource && (
+        {importResourcesAvailable.map((resource) => (
           <input
-            ref={importInput}
+            key={resource.type}
+            ref={(input) => {
+              if (input) importInputs.current.set(resource.type, input);
+              else importInputs.current.delete(resource.type);
+            }}
             type="file"
             hidden
-            accept={importResource.import?.accept.join(",")}
-            multiple={importResource.import?.multiple ?? false}
-            onChange={(event) => void importFiles(event.target.files)}
+            accept={resource.import?.accept.join(",")}
+            multiple={resource.import?.multiple ?? false}
+            onChange={(event) => void importFiles(resource.type, event.currentTarget)}
           />
-        )}
+        ))}
       </div>
     </Card>
   );
