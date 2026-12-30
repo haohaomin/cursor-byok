@@ -65,9 +65,16 @@ where
     file.write_all(&bytes)
         .and_then(|_| file.as_file().sync_all())
         .map_err(|error| Error::io(file.path(), error))?;
-    // Publish in one step so concurrent readers never see a missing index.
-    file.persist(path)
+    // keep() clears the Windows temporary attribute. Unlike tempfile's
+    // MoveFileExW, std::fs::rename can replace a file with open readers.
+    let staged = file
+        .into_temp_path()
+        .keep()
         .map_err(|error| Error::io(path, error.error))?;
+    if let Err(error) = fs::rename(&staged, path) {
+        let _ = fs::remove_file(staged);
+        return Err(Error::io(path, error));
+    }
     Ok(())
 }
 
@@ -119,6 +126,29 @@ mod tests {
         bytes.push(0xff);
         fs::write(&path, bytes).unwrap();
         assert!(matches!(load_snapshot(&path), Err(Error::CorruptIndex(_))));
+    }
+
+    #[test]
+    fn a_reader_can_finish_using_the_previous_snapshot_after_replacement() {
+        use std::io::Read;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("index.bin");
+        let mut index = snapshot();
+        save_snapshot(&path, &index).unwrap();
+        let original = fs::read(&path).unwrap();
+        let mut reader = fs::File::open(&path).unwrap();
+
+        index.source_identity = "updated".into();
+        save_snapshot(&path, &index).unwrap();
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, original);
+        assert_eq!(
+            load_snapshot(&path).unwrap().unwrap().source_identity,
+            "updated"
+        );
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
     }
 
     #[test]
