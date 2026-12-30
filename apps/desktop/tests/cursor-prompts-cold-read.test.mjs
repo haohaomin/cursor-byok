@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Children, Fragment, createElement } from "react";
 import { transformWithOxc } from "vite";
+import { createCursorPromptDraft, rebaseCursorPromptDraft } from "../src/features/settings/cursorPromptDraftRebase.ts";
 
 const root = new URL("../src/features/settings/", import.meta.url);
 async function load(name, exported, dependencies) {
@@ -42,6 +43,7 @@ function hookFixture() {
   return {
     useState, useCallback, useEffect: effect(passive), useLayoutEffect: effect(passive),
     useKeepAliveContext: () => ({ active: true }), useRef: current => useState({ current })[0],
+    useId: () => useState("fixture-current-document-description")[0],
     render(Card) { index = 0; const tree = Card(); for (const runEffect of passive.splice(0)) runEffect(); return tree; },
     unmount() { for (const slot of slots) slot?.dispose?.(); }
   };
@@ -60,10 +62,13 @@ async function fixture() {
     return () => new Promise((resolve, reject) => reads.push({ resolve, reject }));
   }});
   const useCursorPrompts = await load("useCursorPrompts.ts", "useCursorPrompts", {
-    ...hooks, api, useMessage: () => message
+    ...hooks, api, useMessage: () => message, createCursorPromptDraft, rebaseCursorPromptDraft
   });
   const leaves = Object.fromEntries(["Button", "Modal", "Select", "Switch", "TitledCard"].map(name => [name, () => null]));
-  const page = await load("CursorPromptsCard.tsx", "CursorPromptsCard", { ...leaves, useCursorPrompts, useState: hooks.useState, styles: {} });
+  const page = await load("CursorPromptsCard.tsx", "CursorPromptsCard", {
+    ...leaves, useCursorPrompts, useState: hooks.useState, useId: hooks.useId, useRef: hooks.useRef,
+    useLayoutEffect: hooks.useLayoutEffect, styles: {}
+  });
   const render = () => {
     const [card, dialog] = hooks.render(page).props.children;
     const status = all(card).find(node => node.type === "span");

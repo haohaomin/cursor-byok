@@ -250,7 +250,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 69,
+          "line": 72,
           "column": 106
         }
       ]
@@ -286,7 +286,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 49,
+          "line": 152,
           "column": 30
         }
       ]
@@ -406,7 +406,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 52,
+          "line": 156,
           "column": 59
         }
       ]
@@ -866,7 +866,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 50,
+          "line": 52,
           "column": 19
         }
       ]
@@ -1847,7 +1847,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 54,
+          "line": 158,
           "column": 47
         }
       ]
@@ -2123,7 +2123,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 71,
+          "line": 74,
           "column": 50
         }
       ]
@@ -2413,7 +2413,7 @@
       "refs": [
         {
           "file": "features/settings/useAppApiSettings.ts",
-          "line": 48,
+          "line": 90,
           "column": 52
         }
       ]
@@ -3188,12 +3188,12 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 34,
+          "line": 136,
           "column": 24
         },
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 42,
+          "line": 144,
           "column": 57
         }
       ]
@@ -3231,7 +3231,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 37,
+          "line": 139,
           "column": 17
         }
       ]
@@ -3418,7 +3418,7 @@
         },
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 36,
+          "line": 38,
           "column": 56
         },
         {
@@ -3443,12 +3443,12 @@
         },
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 34,
-          "column": 148
+          "line": 136,
+          "column": 135
         },
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 36,
+          "line": 138,
           "column": 108
         },
         {
@@ -3837,7 +3837,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 56,
+          "line": 58,
           "column": 18
         }
       ]
@@ -3849,7 +3849,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 50,
+          "line": 153,
           "column": 82
         }
       ]
@@ -4119,7 +4119,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 20,
+          "line": 119,
           "column": 31
         }
       ]
@@ -4419,7 +4419,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 67,
+          "line": 70,
           "column": 75
         }
       ]
@@ -4431,7 +4431,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 44,
+          "line": 146,
           "column": 69
         }
       ]
@@ -4539,6 +4539,11 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 148,
           "column": 17
+        },
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 150,
+          "column": 76
         }
       ]
     },
@@ -4667,7 +4672,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 47,
+          "line": 149,
           "column": 17
         }
       ]
@@ -4749,7 +4754,7 @@
       "refs": [
         {
           "file": "features/settings/useAppApiSettings.ts",
-          "line": 49,
+          "line": 91,
           "column": 57
         }
       ]
@@ -4790,12 +4795,12 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 46,
+          "line": 148,
           "column": 49
         },
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 46,
+          "line": 148,
           "column": 89
         }
       ]
@@ -4957,7 +4962,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 50,
+          "line": 153,
           "column": 95
         }
       ]
@@ -5063,7 +5068,7 @@
         },
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 36,
+          "line": 38,
           "column": 43
         },
         {
@@ -5093,7 +5098,7 @@
         },
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 36,
+          "line": 138,
           "column": 120
         },
         {
@@ -6241,7 +6246,7 @@
         },
         {
           "file": "features/settings/useAppApiSettings.ts",
-          "line": 85,
+          "line": 134,
           "column": 15
         }
       ]
@@ -6589,7 +6594,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 31,
+          "line": 33,
           "column": 29
         }
       ]
@@ -7007,7 +7012,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 42,
+          "line": 44,
           "column": 19
         }
       ]
@@ -7104,7 +7109,7 @@
         },
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 32,
+          "line": 34,
           "column": 27
         },
         {
@@ -7166,7 +7171,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 63,
+          "line": 66,
           "column": 45
         }
       ]
@@ -7688,7 +7693,7 @@
         },
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 37,
+          "line": 39,
           "column": 77
         },
         {
@@ -7822,7 +7827,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 74,
+          "line": 77,
           "column": 18
         },
         {
@@ -7969,8 +7974,8 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 34,
-          "column": 160
+          "line": 136,
+          "column": 147
         }
       ]
     },
@@ -8223,7 +8228,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 69,
+          "line": 72,
           "column": 118
         }
       ]
@@ -8721,7 +8726,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 71,
+          "line": 74,
           "column": 67
         }
       ]
@@ -8974,12 +8979,12 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 41,
+          "line": 43,
           "column": 20
         },
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 44,
+          "line": 46,
           "column": 24
         }
       ]
@@ -9121,8 +9126,8 @@
       "refs": [
         {
           "file": "features/settings/useAppApiSettings.ts",
-          "line": 65,
-          "column": 15
+          "line": 114,
+          "column": 36
         }
       ]
     },
@@ -9260,7 +9265,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 57,
+          "line": 161,
           "column": 68
         }
       ]
@@ -9272,12 +9277,12 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 49,
+          "line": 51,
           "column": 20
         },
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 52,
+          "line": 54,
           "column": 24
         }
       ]
@@ -9292,7 +9297,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 55,
+          "line": 159,
           "column": 71
         }
       ]
@@ -9508,7 +9513,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 57,
+          "line": 59,
           "column": 28
         }
       ]
@@ -10074,7 +10079,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 54,
+          "line": 158,
           "column": 90
         }
       ]
@@ -10232,7 +10237,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 36,
+          "line": 138,
           "column": 77
         }
       ]
@@ -10244,7 +10249,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 68,
+          "line": 71,
           "column": 84
         }
       ]
@@ -10429,7 +10434,7 @@
       "refs": [
         {
           "file": "features/settings/useCursorPrompts.ts",
-          "line": 67,
+          "line": 103,
           "column": 15
         }
       ]
@@ -10714,7 +10719,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 63,
+          "line": 66,
           "column": 63
         }
       ]
@@ -10940,7 +10945,7 @@
       "refs": [
         {
           "file": "features/settings/CursorPromptsCard.tsx",
-          "line": 36,
+          "line": 138,
           "column": 61
         }
       ]
@@ -11155,12 +11160,12 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 61,
+          "line": 63,
           "column": 25
         },
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 62,
+          "line": 64,
           "column": 38
         }
       ]
@@ -11319,7 +11324,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 32,
+          "line": 34,
           "column": 15
         },
         {
