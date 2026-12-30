@@ -267,7 +267,7 @@ function mergeMessageRecords(records: MessageRecord[]) {
       ...entry,
       refs: entry.refs.sort(
         (a, b) =>
-          a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column
+          a.file.localeCompare(b.file, "en-US") || a.line - b.line || a.column - b.column
       )
     }
   }
