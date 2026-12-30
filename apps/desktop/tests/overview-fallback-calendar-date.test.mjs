@@ -218,3 +218,89 @@ test("extended fallback forms preserve valid dates across months and time zones"
     }
   }
 });
+
+test("yearless numeric fallback validates the written month/day without changing legacy parsing", () => {
+  const pad = n => String(n).padStart(2, "0");
+  let observed = 0;
+  for (const separator of ["/", "-", ".", " "]) {
+    for (const suffix of ["", " GMT", " UTC", " 12:30 GMT", " 00:00 +0800", " 24:00 GMT", " 12:00 PST"]) {
+      for (let month = 1; month <= 12; month++) {
+        const safe = nativeTimestamp(pad(month) + separator + "15" + suffix);
+        if (safe === null) continue;
+        const probe = new Date(safe);
+        // Only qualify syntax which the native parser interprets as a calendar
+        // day in the named month; other legacy syntax is outside this check.
+        if (probe.getUTCMonth() + 1 !== month || probe.getUTCDate() < 14 || probe.getUTCDate() > 16) continue;
+        const monthEnd = new Date(0);
+        monthEnd.setUTCFullYear(probe.getUTCFullYear(), month, 0);
+        for (let day = 1; day <= 31; day++) {
+          const input = pad(month) + separator + pad(day) + suffix;
+          assert.equal(parseTimeInput(input), day <= monthEnd.getUTCDate() ? nativeTimestamp(input) : null, input);
+          observed++;
+        }
+      }
+    }
+  }
+  assert.ok(observed > 0, "native parser did not expose any tested yearless numeric calendar syntax");
+  // Existing explicit-year, named month/year and ambiguous short-year parsing stays intact.
+  for (const input of [
+    "02/29/00 GMT", "02/29/04 GMT", "02/29/2024 GMT", "99-02-28 GMT",
+    "49-02-28 GMT", "70/02/28 GMT", "Feb 0 GMT", "Feb 49 GMT", "Feb 2026 GMT",
+    "2024-02-29T24:00:00Z", "2024-02-29T10:00:00.123+08:00",
+  ]) assert.equal(parseTimeInput(input), nativeTimestamp(input), input);
+});
+
+test("named month punctuation and adjacent digits reject overflow without changing valid native dates", () => {
+  const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const verify = (input, valid) => {
+    const expected = valid ? nativeTimestamp(input) : null;
+    if (valid) assert.notEqual(expected, null, "Fixture requires the native fallback date: " + input);
+    assert.equal(parseTimeInput(input), expected, input);
+  };
+  for (const year of [1900, 1999, 2000, 2024, 2025, 2026, 2100]) for (let month = 1; month <= 12; month++) {
+    const name = names[month - 1], last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    for (const day of new Set([1, 15, last, ...Array.from({ length: 31 - last }, (_, i) => last + i + 1)])) {
+      for (const input of [
+        `${name}. ${day}, ${year} GMT`, `${day} ${name}. ${year} GMT`, `${year} ${name}. ${day} GMT`, `${name}. ${year} ${day} GMT`,
+        `${name}.${day} ${year}`, `${year} ${name}.${day}`, `${name}.${day}, ${year} 12:03:04 GMT-0330`,
+        `${name}.${day}.${year}`, `${day}.${name}.${year}`, `${year}.${name}.${day}`, `${name}.${year}.${day}`,
+        `${day}${name}.${year}`, `${year}${name}.${day}`, `${name}${day} ${year}`,
+        `${day}${name}${year}`, `${year}${name}${day}`, `${name}${day}, ${year} 10:00 GMT`,
+      ]) verify(input, day <= last);
+    }
+  }
+  for (const [index, name] of names.entries()) {
+    const safe = nativeTimestamp(name + ".15 GMT");
+    assert.notEqual(safe, null, "Fixture requires the native yearless date: " + name);
+    const year = new Date(safe).getUTCFullYear(), last = new Date(Date.UTC(year, index + 1, 0)).getUTCDate();
+    for (let day = 1; day <= 31; day++) {
+      for (const input of [
+        `${name}.${day} GMT`, `${day}.${name}. GMT`, `${name}. ${day} GMT`, `${day} ${name}. GMT`,
+        `${name}.${day} 12:00 GMT-0330`, `${name}${day} GMT`, `${day}${name} GMT`,
+      ]) verify(input, day <= last);
+    }
+  }
+  for (const input of [
+    "Feb.2026", "Feb2026", "Feb. 2026 GMT", "Feb.0 GMT", "Feb.49 GMT", "Feb. 28, 2026", "Feb.29 2024",
+    "September.30,2026", "Sept.30,2026", "Feb.28 2026 24:00 GMT", "2026-Feb.28", "Feb. 15 12:00 GMT", "28Feb.2026 GMT",
+  ]) verify(input, true);
+});
+
+test("legacy zero-year named dates keep the native leap-year interpretation", () => {
+  const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  // In native legacy English dates, a leading zero may denote year 2000,
+  // not a written day zero. Preserve that spelling, including adjacency and
+  // abbreviation punctuation, while rejecting actual overflowing days.
+  for (const year of ["0", "00", "0000"]) for (const [index, name] of names.entries()) {
+    const last = new Date(Date.UTC(2000, index + 1, 0)).getUTCDate();
+    for (let day = 1; day <= 31; day++) for (const input of [
+      `${name}${year} ${day} GMT`, `${year}${name}${day} GMT`,
+      `${name}.${year} ${day} GMT`, `${year}${name}.${day} GMT`,
+      `${name} ${year} ${day} GMT`, `${year} ${name} ${day} GMT`,
+    ]) {
+      const expected = day <= last ? nativeTimestamp(input) : null;
+      if (day <= last) assert.notEqual(expected, null, "Fixture requires a native zero-year date: " + input);
+      assert.equal(parseTimeInput(input), expected, input);
+    }
+  }
+});
