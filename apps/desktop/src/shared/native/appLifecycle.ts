@@ -42,14 +42,22 @@ export async function writeSilentStart(silentStart: boolean): Promise<void> {
   await api.patchDesktopSettings({ silent_start: silentStart });
 }
 
-export async function writeDockIconVisibility(visible: boolean): Promise<void> {
+export async function writeDockIconVisibility(visible: boolean, onRollbackFailure?: (cause: unknown) => void): Promise<void> {
   // Read the old visibility for rollback, not as the basis of the write.
   const { show_dock_icon: previousVisibility } = await readDesktopSettings();
   await setDockVisibility(visible);
   try {
     await api.patchDesktopSettings({ show_dock_icon: visible });
   } catch (cause) {
-    await setDockVisibility(previousVisibility).catch(() => {});
+    try {
+      await setDockVisibility(previousVisibility);
+    } catch (rollbackCause) {
+      try {
+        onRollbackFailure?.(rollbackCause);
+      } catch {
+        // Preserve the original persistence failure even if its observer fails.
+      }
+    }
     throw cause;
   }
 }

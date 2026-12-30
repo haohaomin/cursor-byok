@@ -33,7 +33,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationImages.tsx",
-          "line": 81,
+          "line": 87,
           "column": 82
         }
       ]
@@ -159,7 +159,7 @@
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 104,
+          "line": 106,
           "column": 227
         },
         {
@@ -522,7 +522,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 96,
+          "line": 98,
           "column": 9
         }
       ]
@@ -551,8 +551,8 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 122,
-          "column": 325
+          "line": 124,
+          "column": 367
         }
       ]
     },
@@ -607,12 +607,12 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 61,
+          "line": 86,
           "column": 72
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 151,
+          "line": 176,
           "column": 51
         }
       ]
@@ -668,7 +668,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 140,
+          "line": 165,
           "column": 15
         }
       ]
@@ -755,6 +755,20 @@
           "file": "features/settings/PricingSettingsCard.tsx",
           "line": 221,
           "column": 24
+        }
+      ]
+    },
+    "0f06e530e04e7303": {
+      "source": "当前开关显示已保存设置，Dock 栏实际显示状态未确认，请重试保存：{error}",
+      "kind": "template",
+      "placeholders": [
+        "error"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/AppLifecycleSettingsCard.tsx",
+          "line": 258,
+          "column": 61
         }
       ]
     },
@@ -1015,7 +1029,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 99,
+          "line": 101,
           "column": 109
         }
       ]
@@ -1136,7 +1150,7 @@
       "refs": [
         {
           "file": "shell/WindowControls.tsx",
-          "line": 72,
+          "line": 82,
           "column": 49
         }
       ]
@@ -1160,7 +1174,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 283,
+          "line": 288,
           "column": 27
         }
       ]
@@ -1238,12 +1252,12 @@
       "refs": [
         {
           "file": "shell/WindowControls.tsx",
-          "line": 96,
+          "line": 108,
           "column": 19
         },
         {
           "file": "shell/WindowControls.tsx",
-          "line": 97,
+          "line": 109,
           "column": 14
         }
       ]
@@ -1378,7 +1392,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 38,
+          "line": 63,
           "column": 15
         },
         {
@@ -1598,7 +1612,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 41,
+          "line": 42,
           "column": 34
         },
         {
@@ -1673,7 +1687,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 201,
+          "line": 205,
           "column": 29
         },
         {
@@ -1740,7 +1754,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 118,
+          "line": 120,
           "column": 68
         }
       ]
@@ -1847,12 +1861,12 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 271,
+          "line": 276,
           "column": 32
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 273,
+          "line": 278,
           "column": 19
         }
       ]
@@ -2155,7 +2169,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 150,
+          "line": 175,
           "column": 15
         }
       ]
@@ -2260,17 +2274,17 @@
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 105,
+          "line": 107,
           "column": 43
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 105,
+          "line": 107,
           "column": 163
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 120,
+          "line": 122,
           "column": 52
         },
         {
@@ -2423,7 +2437,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 292,
+          "line": 297,
           "column": 17
         }
       ]
@@ -2435,7 +2449,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 270,
+          "line": 275,
           "column": 28
         }
       ]
@@ -2819,7 +2833,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 185,
+          "line": 189,
           "column": 43
         }
       ]
@@ -2925,7 +2939,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 125,
+          "line": 127,
           "column": 64
         }
       ]
@@ -3002,8 +3016,8 @@
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 122,
-          "column": 172
+          "line": 124,
+          "column": 214
         },
         {
           "file": "features/models/CursorRemoteGuide.tsx",
@@ -3186,7 +3200,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 291,
+          "line": 296,
           "column": 18
         }
       ]
@@ -3250,7 +3264,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 241,
+          "line": 245,
           "column": 17
         }
       ]
@@ -3343,7 +3357,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 269,
+          "line": 274,
           "column": 38
         }
       ]
@@ -3379,12 +3393,12 @@
         },
         {
           "file": "features/calls/ConversationImages.tsx",
-          "line": 50,
+          "line": 51,
           "column": 63
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 99,
+          "line": 101,
           "column": 34
         },
         {
@@ -3404,7 +3418,7 @@
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 222,
+          "line": 226,
           "column": 75
         },
         {
@@ -3485,6 +3499,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 44,
+          "column": 43
+        },
+        {
           "file": "features/home/metrics/CacheHitRateChart.tsx",
           "line": 13,
           "column": 33
@@ -3533,7 +3552,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 295,
+          "line": 300,
           "column": 10
         }
       ]
@@ -3700,7 +3719,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 97,
+          "line": 99,
           "column": 33
         }
       ]
@@ -3977,7 +3996,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 114,
+          "line": 116,
           "column": 208
         }
       ]
@@ -4052,7 +4071,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 124,
+          "line": 126,
           "column": 13
         }
       ]
@@ -4294,7 +4313,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 150,
+          "line": 151,
           "column": 42
         }
       ]
@@ -4528,7 +4547,7 @@
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 147,
+          "line": 148,
           "column": 17
         }
       ]
@@ -4545,7 +4564,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 18,
+          "line": 43,
           "column": 15
         }
       ]
@@ -4646,7 +4665,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 268,
+          "line": 273,
           "column": 18
         }
       ]
@@ -4689,12 +4708,17 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 42,
+          "line": 43,
           "column": 44
         },
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 52,
+          "line": 44,
+          "column": 31
+        },
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 54,
           "column": 36
         }
       ]
@@ -4723,7 +4747,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 145,
+          "line": 170,
           "column": 15
         }
       ]
@@ -4805,12 +4829,12 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 252,
+          "line": 256,
           "column": 18
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 258,
+          "line": 263,
           "column": 16
         }
       ]
@@ -4955,12 +4979,12 @@
       "refs": [
         {
           "file": "shell/WindowControls.tsx",
-          "line": 78,
+          "line": 88,
           "column": 19
         },
         {
           "file": "shell/WindowControls.tsx",
-          "line": 79,
+          "line": 89,
           "column": 14
         }
       ]
@@ -5004,12 +5028,12 @@
         },
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 42,
+          "line": 43,
           "column": 56
         },
         {
           "file": "features/calls/ConversationImages.tsx",
-          "line": 99,
+          "line": 105,
           "column": 44
         },
         {
@@ -5054,17 +5078,17 @@
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 224,
+          "line": 228,
           "column": 72
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 263,
+          "line": 268,
           "column": 41
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 271,
+          "line": 276,
           "column": 63
         },
         {
@@ -5116,8 +5140,8 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 122,
-          "column": 149
+          "line": 124,
+          "column": 191
         }
       ]
     },
@@ -5180,7 +5204,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 201,
+          "line": 205,
           "column": 78
         }
       ]
@@ -5249,7 +5273,7 @@
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 104,
+          "line": 106,
           "column": 43
         }
       ]
@@ -5329,7 +5353,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationImages.tsx",
-          "line": 50,
+          "line": 51,
           "column": 17
         }
       ]
@@ -5389,7 +5413,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 110,
+          "line": 112,
           "column": 49
         }
       ]
@@ -5437,7 +5461,7 @@
       "refs": [
         {
           "file": "shell/WindowControls.tsx",
-          "line": 72,
+          "line": 82,
           "column": 37
         }
       ]
@@ -5658,7 +5682,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 279,
+          "line": 284,
           "column": 35
         }
       ]
@@ -5689,7 +5713,7 @@
         {
           "file": "features/calls/CallTable.tsx",
           "line": 39,
-          "column": 38
+          "column": 54
         }
       ]
     },
@@ -5926,7 +5950,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 180,
+          "line": 181,
           "column": 23
         }
       ]
@@ -5972,12 +5996,12 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 68,
+          "line": 93,
           "column": 48
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 74,
+          "line": 99,
           "column": 44
         }
       ]
@@ -6102,7 +6126,7 @@
       "refs": [
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 44,
+          "line": 69,
           "column": 15
         }
       ]
@@ -6157,7 +6181,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 66,
+          "line": 91,
           "column": 15
         }
       ]
@@ -6212,7 +6236,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 69,
+          "line": 71,
           "column": 15
         },
         {
@@ -6363,7 +6387,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 204,
+          "line": 208,
           "column": 15
         }
       ]
@@ -6647,7 +6671,7 @@
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 103,
+          "line": 105,
           "column": 25
         }
       ]
@@ -6717,7 +6741,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 55,
+          "line": 80,
           "column": 15
         },
         {
@@ -6823,7 +6847,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 180,
+          "line": 181,
           "column": 38
         }
       ]
@@ -7019,12 +7043,12 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 217,
+          "line": 221,
           "column": 29
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 263,
+          "line": 268,
           "column": 28
         }
       ]
@@ -7036,12 +7060,12 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 240,
+          "line": 244,
           "column": 18
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 246,
+          "line": 250,
           "column": 16
         }
       ]
@@ -7321,12 +7345,12 @@
       "refs": [
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 194,
+          "line": 219,
           "column": 32
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 197,
+          "line": 222,
           "column": 28
         },
         {
@@ -7400,7 +7424,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 213,
+          "line": 217,
           "column": 15
         }
       ]
@@ -7441,7 +7465,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 32,
+          "line": 57,
           "column": 15
         },
         {
@@ -7523,7 +7547,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 150,
+          "line": 151,
           "column": 27
         }
       ]
@@ -7564,7 +7588,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 283,
+          "line": 288,
           "column": 39
         }
       ]
@@ -7612,7 +7636,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 253,
+          "line": 257,
           "column": 17
         }
       ]
@@ -7634,7 +7658,7 @@
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 112,
+          "line": 114,
           "column": 75
         },
         {
@@ -7664,12 +7688,12 @@
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 233,
+          "line": 237,
           "column": 45
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 234,
+          "line": 238,
           "column": 12
         },
         {
@@ -7923,12 +7947,12 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 61,
+          "line": 86,
           "column": 63
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 151,
+          "line": 176,
           "column": 42
         }
       ]
@@ -7978,7 +8002,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 185,
+          "line": 189,
           "column": 23
         }
       ]
@@ -8103,13 +8127,13 @@
         },
         {
           "file": "features/calls/ConversationImages.tsx",
-          "line": 48,
+          "line": 49,
           "column": 45
         },
         {
           "file": "features/calls/ConversationImages.tsx",
-          "line": 80,
-          "column": 64
+          "line": 86,
+          "column": 90
         },
         {
           "file": "features/home/HomePage.tsx",
@@ -8123,12 +8147,12 @@
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 264,
+          "line": 269,
           "column": 72
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 277,
+          "line": 282,
           "column": 96
         },
         {
@@ -8206,7 +8230,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 72,
+          "line": 97,
           "column": 15
         }
       ]
@@ -8390,7 +8414,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationImages.tsx",
-          "line": 77,
+          "line": 83,
           "column": 83
         }
       ]
@@ -8548,7 +8572,7 @@
         {
           "file": "shared/ui/Pagination.tsx",
           "line": 40,
-          "column": 159
+          "column": 181
         }
       ]
     },
@@ -8559,8 +8583,8 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 122,
-          "column": 52
+          "line": 124,
+          "column": 94
         }
       ]
     },
@@ -8588,7 +8612,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 130,
+          "line": 132,
           "column": 8
         }
       ]
@@ -8827,7 +8851,7 @@
       "refs": [
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 49,
+          "line": 74,
           "column": 15
         },
         {
@@ -9178,7 +9202,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 221,
+          "line": 225,
           "column": 17
         }
       ]
@@ -9462,7 +9486,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationImages.tsx",
-          "line": 79,
+          "line": 85,
           "column": 82
         }
       ]
@@ -9486,7 +9510,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 126,
+          "line": 128,
           "column": 37
         }
       ]
@@ -9691,7 +9715,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 116,
+          "line": 118,
           "column": 25
         },
         {
@@ -9898,8 +9922,8 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 129,
-          "column": 68
+          "line": 131,
+          "column": 110
         }
       ]
     },
@@ -9910,12 +9934,12 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 113,
-          "column": 122
+          "line": 115,
+          "column": 148
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 131,
+          "line": 133,
           "column": 52
         }
       ]
@@ -10079,17 +10103,17 @@
         },
         {
           "file": "features/calls/ConversationImages.tsx",
-          "line": 18,
+          "line": 19,
           "column": 17
         },
         {
           "file": "features/calls/ConversationImages.tsx",
-          "line": 99,
+          "line": 105,
           "column": 30
         },
         {
           "file": "features/calls/ConversationImages.tsx",
-          "line": 101,
+          "line": 107,
           "column": 18
         }
       ]
@@ -10123,7 +10147,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 90,
+          "line": 115,
           "column": 15
         }
       ]
@@ -10366,7 +10390,7 @@
       "refs": [
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 191,
+          "line": 216,
           "column": 15
         }
       ]
@@ -10981,7 +11005,7 @@
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 279,
+          "line": 284,
           "column": 23
         }
       ]
@@ -11290,7 +11314,7 @@
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 223,
+          "line": 227,
           "column": 74
         },
         {

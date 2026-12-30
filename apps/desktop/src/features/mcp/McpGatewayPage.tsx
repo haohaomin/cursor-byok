@@ -29,6 +29,8 @@ export function McpGatewayPage() {
   const [rotateAttempted, setRotateAttempted] = useState(false);
   const [configuration, setConfiguration] = useState<{ text: string; revision: string } | null>(null);
   const [exporting, setExporting] = useState(false);
+  const configurationOpener = useRef<HTMLButtonElement>(null);
+  const returnToConfigurationOpener = () => configurationOpener.current;
   const activeVisit = useRef<symbol | null>(null);
   const exportRequest = useRef<object | null>(null);
   useLayoutEffect(() => {
@@ -110,7 +112,7 @@ export function McpGatewayPage() {
     <PageActions position="left"><Switch label={t("启用 MCP 网关")} checked={state.settings?.enabled ?? false} disabled={!state.settings || state.busy} onChange={(enabled) => void state.enable(enabled)} /></PageActions>
     <PageActions>
       <Button disabled={state.busy} onClick={() => void state.refresh()}>{t("刷新")}</Button>
-      <Button disabled={!state.settings?.enabled || state.busy || exporting} onClick={() => void exportConfiguration()}>{t("连接配置")}</Button>
+      <Button ref={configurationOpener} disabled={!state.settings?.enabled || state.busy || exporting} onClick={() => void exportConfiguration()}>{t("连接配置")}</Button>
       <Button variant="primary" disabled={!state.settings || state.busy || state.settings.backends.length >= 32} onClick={() => setEditing({ input: { name: "", url: "", enabled: true }, hasToken: false })}>{t("添加后端")}</Button>
     </PageActions>
     <PageContent title={t("MCP 网关")} sections={sections} />
@@ -119,14 +121,14 @@ export function McpGatewayPage() {
       {deleting?.name}
       <McpSettingsError error={deleteError} retry={t("删除")} />
     </DestructiveConfirm>
-    <Modal open={active && !!configuration} title={t("连接 MCP 网关")} onClose={() => setConfiguration(null)} onSubmit={() => void copy()} submitLabel={t("复制配置")} closeLabel={t("关闭")} secondaryAction={<Button onClick={() => { if (configuration) { setRotating({ revision: configuration.revision }); setConfiguration(null); } }}>{t("重置网关密钥")}</Button>}>
+    <Modal open={active && !!configuration} returnFocus={returnToConfigurationOpener} title={t("连接 MCP 网关")} onClose={() => setConfiguration(null)} onSubmit={() => void copy()} submitLabel={t("复制配置")} closeLabel={t("关闭")} secondaryAction={<Button onClick={() => { if (configuration) { setRotating({ revision: configuration.revision }); setConfiguration(null); } }}>{t("重置网关密钥")}</Button>}>
       <div className={styles.form}>
         <p>{t("在 Cursor 的 MCP 设置中，将 cursor-byok-gateway 条目加入 mcpServers，保留其他已有条目。配置含网关密钥，请勿公开。")}</p>
         <textarea className={styles.configuration} aria-label={t("MCP 连接配置")} readOnly value={configuration?.text ?? ""} rows={12} spellCheck={false} />
         <p className={styles.hint}>{t("此地址属于运行 BYOK 的电脑。远程客户端需要自行建立端口转发，并使用转发后的地址。")}</p>
       </div>
     </Modal>
-    <DestructiveConfirm open={!!rotating} busy={state.busy} title={t("重置网关密钥？")} onCancel={closeRotation} onConfirm={confirmRotation}>
+    <DestructiveConfirm open={!!rotating} returnFocus={returnToConfigurationOpener} busy={state.busy} title={t("重置网关密钥？")} onCancel={closeRotation} onConfirm={confirmRotation}>
       {t("原连接配置会立即失效。请将新配置更新到所有使用此网关的客户端。")}
       <McpSettingsError error={rotateError} retry={t("连接配置")} />
     </DestructiveConfirm>

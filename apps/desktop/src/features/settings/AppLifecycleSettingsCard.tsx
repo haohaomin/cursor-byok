@@ -38,6 +38,7 @@ export function AppLifecycleSettingsCard() {
   const autostartValue = autostart.phase === "ready" || autostart.phase === "saving" ? autostart.value : null;
   const [silentStart, setSilentStart] = useState(false);
   const [dockIconVisible, setDockIconVisible] = useState(true);
+  const [dockRollbackError, setDockRollbackError] = useState<string | null>(null);
   const [savingDesktopSettings, setSavingDesktopSettings] = useState(false);
   const pendingDesktopWrite = useRef<Promise<void> | null>(null);
   const [desktopLoad, setDesktopLoad] = useState<{ phase: "loading" | "ready" } | { phase: "error"; detail: string }>({ phase: "loading" });
@@ -180,8 +181,11 @@ export function AppLifecycleSettingsCard() {
     message(enabled ? t("已开启静默启动") : t("已关闭静默启动"));
   });
 
-  const toggleDockIcon = (visible: boolean) => saveDesktopPreference(() => writeDockIconVisibility(visible), () => {
+  const toggleDockIcon = (visible: boolean) => saveDesktopPreference(() => writeDockIconVisibility(visible, (cause) => {
+    setDockRollbackError(cause instanceof Error ? cause.message : String(cause));
+  }), () => {
     setDockIconVisible(visible);
+    setDockRollbackError(null);
     message(visible ? t("已显示 Dock 栏图标") : t("已隐藏 Dock 栏图标"));
   });
 
@@ -251,6 +255,7 @@ export function AppLifecycleSettingsCard() {
       <div>
         <strong>{t("在 Dock 栏显示")}</strong>
         <small>{t("关闭后隐藏 Dock 栏图标，仍可通过菜单栏图标打开应用。")}</small>
+        {dockRollbackError !== null && <small role="alert">{t("当前开关显示已保存设置，Dock 栏实际显示状态未确认，请重试保存：{error}", { error: dockRollbackError })}</small>}
       </div>
       <Switch
         checked={dockIconVisible}

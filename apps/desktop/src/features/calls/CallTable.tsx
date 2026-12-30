@@ -10,8 +10,33 @@ import styles from "./CallTable.module.scss";
 const value = (input: string | number | null) => input ?? "-";
 const milliseconds = (input: number | null) => input == null ? "-" : `${input} ms`;
 
+// A backward timezone transition can give two distinct calls the same wall time.
+// Keep ordinary localized timestamps unchanged, but identify the repeated interval.
+function formatCallTime(timestamp: number, locale: string) {
+  const value = new Date(timestamp);
+  const text = value.toLocaleString(locale);
+  const offset = value.getTimezoneOffset();
+  if (!Number.isFinite(offset)) return text;
+  const day = 24 * 60 * 60_000;
+  const adjacentOffsets = [
+    new Date(timestamp - day).getTimezoneOffset(),
+    new Date(timestamp + day).getTimezoneOffset(),
+  ];
+  // The other instant has the same wall-clock epoch iff its actual offset
+  // equals the proposed alternate offset (including non-hour transitions).
+  const repeated = adjacentOffsets.some((other) => Number.isFinite(other)
+    && other !== offset
+    && new Date(timestamp + (other - offset) * 60_000).getTimezoneOffset() === other);
+  if (!repeated) return text;
+  const magnitude = Math.abs(offset);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return text + " UTC" + (offset > 0 ? "-" : "+")
+    + pad(Math.floor(magnitude / 60)) + ":" + pad(magnitude % 60);
+}
+
 export function CallTable({ calls, historyScope, onDetails }: { calls: LlmCall[]; historyScope: string; onDetails: (call: LlmCall) => void }) {
   const { locale } = useI18n();
+  const aliasLabel = (call: LlmCall) => call.alias ? t("{name} · 候选 {attempt}", { name: call.alias.alias_name, attempt: call.alias.attempt_index + 1 }) : "-";
   const columns: DataTableColumn<LlmCall>[] = [
     {
       key: "status",
@@ -36,13 +61,13 @@ export function CallTable({ calls, historyScope, onDetails }: { calls: LlmCall[]
     {
       key: "alias",
       header: t("模型组"),
-      render: (call) => call.alias ? t("{name} · 候选 {attempt}", { name: call.alias.alias_name, attempt: call.alias.attempt_index + 1 }) : "-",
-      title: (call) => call.alias?.alias_id ?? "",
+      render: aliasLabel,
+      title: (call) => call.alias ? `${aliasLabel(call)}\n${call.alias.alias_id}` : "",
     },
     {
       key: "created_at",
       header: t("时间"),
-      render: (call) => new Date(call.created_at_ms).toLocaleString(locale),
+      render: (call) => formatCallTime(call.created_at_ms, locale),
     },
     {
       key: "model_id",
