@@ -27,7 +27,8 @@ export function setRuntimeLocale(locale: Locale) {
   const target = localeMessages[locale];
   currentMessages = {};
   for (const [id, source] of Object.entries(sourceMessages)) {
-    currentMessages[source] = target[id] || source;
+    const translation = target[id];
+    currentMessages[source] = typeof translation === "string" && !translation.trim() ? source : translation || source;
   }
 }
 

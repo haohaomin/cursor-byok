@@ -280,10 +280,14 @@ function mergeLocaleMessages(
   locale: string
 ): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(catalogEntries).map(([id, entry]) => [
-      id,
-      locale === SOURCE_LOCALE ? entry.source : existingMessages[id] ?? ""
-    ])
+    Object.entries(catalogEntries).map(([id, entry]) => {
+      const translation = existingMessages[id]
+      const normalized = typeof translation === "string" && !translation.trim() ? "" : translation
+      return [
+        id,
+        locale === SOURCE_LOCALE ? entry.source : normalized ?? ""
+      ]
+    })
   )
 }
 
@@ -298,7 +302,7 @@ function validateTranslations(
     const messages = readJSONFile(localePath)
     for (const [id, entry] of Object.entries(entries)) {
       const translation = messages[id]
-      if (!translation) {
+      if (!translation || (typeof translation === "string" && !translation.trim())) {
         if (requireComplete) {
           throw new Error(
             `[static-i18n] ${localePath}:${id} 缺少译文：${entry.source}`
