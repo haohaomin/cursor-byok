@@ -6,7 +6,10 @@ use std::{
 };
 
 use crate::{
-    cursor::{checkpoint::messages, protocol::proto::agent::v1 as pb},
+    cursor::{
+        checkpoint::messages,
+        protocol::{input_ids, proto::agent::v1 as pb},
+    },
     store::BlobId,
     Result,
 };
@@ -74,9 +77,7 @@ pub(super) fn reconcile_user_input(
             inherited.insert(user.message_id.clone());
         }
         for message in &batch.messages {
-            inherited.extend(crate::cursor::protocol::input_ids::prepended_ids(
-                &message.message_id,
-            ));
+            inherited.extend(input_ids::prepended_ids(&message.message_id));
         }
         true
     });
@@ -86,7 +87,11 @@ pub(super) fn reconcile_user_input(
 
 impl QueuedContext {
     fn restore(&self, action: &mut pb::UserMessageAction) {
-        if action.trailing_conversation_history.is_none() {
+        // Only a history that would append a message supersedes the queued one.
+        if input_ids::trailing_messages(action.trailing_conversation_history.as_ref())
+            .next()
+            .is_none()
+        {
             action
                 .trailing_conversation_history
                 .clone_from(&self.history);
