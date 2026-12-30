@@ -93,8 +93,13 @@
   border: 0;
   cursor: pointer;
 
-  &:hover {
+  &:not(:disabled):hover {
     color: var(--vscode-foreground);
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
   }
 }
 

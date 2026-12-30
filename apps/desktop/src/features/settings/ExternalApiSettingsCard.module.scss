@@ -36,3 +36,8 @@
     font-size: type.$font-size-xs;
   }
 }
+
+.retryButton[aria-disabled="true"] {
+  opacity: .5;
+  cursor: not-allowed;
+}

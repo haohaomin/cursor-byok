@@ -30,6 +30,7 @@ export type AppSnapshot = {
   models: Model[];
   modelTestScopes: ReadonlyMap<string, OrdinaryModelTestScope>;
   modelChannels: ModelChannelCatalog;
+  modelChannelsConfirmed: boolean;
   aliases: Alias[];
   aliasSettings: AliasSettings | null;
   aliasConfigStatus: AliasReadStatus;
@@ -69,6 +70,7 @@ let snapshot: AppSnapshot = {
   models: [],
   modelTestScopes: new Map(),
   modelChannels: { channels: [], selection: { mode: "all" } },
+  modelChannelsConfirmed: false,
   aliases: [],
   aliasSettings: null,
   aliasConfigStatus: "unknown",
@@ -355,7 +357,7 @@ export const appStore = {
         }
         update({
           overview,
-          ...(modelCatalogRevisionAtStart === modelCatalogRevision ? { models, modelChannels } : {}),
+          ...(modelCatalogRevisionAtStart === modelCatalogRevision ? { models, modelChannels, modelChannelsConfirmed: true } : {}),
           ...configuration.accept(aliasConfiguration),
           detailed: settings.detailed,
           ...(harnessRevisionAtStart === cursorHarnessRevision ? { cursorHarness } : {}),
