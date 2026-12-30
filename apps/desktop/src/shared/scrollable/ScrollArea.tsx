@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -75,6 +76,26 @@ function normalizeWheelDelta(event: WheelEvent, viewportHeight: number): number 
   return deltaY
 }
 
+// A native scrollable descendant (for example a multiline textarea) gets
+// the first opportunity to consume vertical wheel input. Once it has no
+// room in this direction, keep the established parent ScrollArea handling.
+function nativeDescendantCanScroll(event: WheelEvent, viewport: HTMLElement, deltaY: number): boolean {
+  const path = event.composedPath()
+  const viewportIndex = path.indexOf(viewport)
+  if (viewportIndex < 0) return false
+
+  for (let i = 0; i < viewportIndex; i++) {
+    const element = path[i]
+    if (!(element instanceof HTMLElement)) continue
+    const maxTop = element.scrollHeight - element.clientHeight
+    if (maxTop <= 1) continue
+    const { overflowY } = getComputedStyle(element)
+    if (overflowY !== "auto" && overflowY !== "scroll") continue
+    if (deltaY > 0 ? element.scrollTop < maxTop - 1 : element.scrollTop > 1) return true
+  }
+  return false
+}
+
 export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
   function ScrollArea(props, forwardedRef) {
     const {
@@ -121,6 +142,13 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
       onScroll,
       onViewportResize,
     })
+
+    // The scroll callback can change as virtual content is measured. Keep the
+    // drag listeners attached to the current actual thumb across those updates.
+    const scrollToNowRef = useRef(scrollToNow)
+    useLayoutEffect(() => {
+      scrollToNowRef.current = scrollToNow
+    }, [scrollToNow])
 
     useImperativeHandle(forwardedRef, () => hostRef.current as HTMLDivElement)
 
@@ -191,16 +219,26 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
           nextScrollTop = (desiredThumbTop / metrics.maxThumbTop) * metrics.maxScrollTop
         }
 
-        scrollToNow(nextScrollTop, true, metrics.maxScrollTop)
+        scrollToNowRef.current(nextScrollTop, true, metrics.maxScrollTop)
       }
+
+      const clearDrag = (notify = true) => {
+        const drag = dragRef.current
+        dragRef.current = null
+        if (drag && thumb.hasPointerCapture(drag.pointerId)) {
+          thumb.releasePointerCapture(drag.pointerId)
+        }
+        if (notify) setDragging(false)
+      }
+
+      // React Activity can reconnect these listeners on the same DOM node
+      // after pointerup occurred while hidden. Never revive an old drag lease.
+      clearDrag(false)
+      setDragging(false)
 
       const stopDrag = (event: PointerEvent) => {
         if (dragRef.current?.pointerId !== event.pointerId) return
-        if (thumb.hasPointerCapture(event.pointerId)) {
-          thumb.releasePointerCapture(event.pointerId)
-        }
-        dragRef.current = null
-        setDragging(false)
+        clearDrag()
       }
 
       const handleThumbPointerDown = (event: PointerEvent) => {
@@ -224,6 +262,10 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
 
       const handleThumbPointerMove = (event: PointerEvent) => {
         if (!dragRef.current || dragRef.current.pointerId !== event.pointerId) return
+        if (!thumb.hasPointerCapture(event.pointerId) || (event.pointerType === "mouse" && (event.buttons & 1) === 0)) {
+          clearDrag()
+          return
+        }
         event.preventDefault()
         setScrollTopFromThumb(event.clientY)
       }
@@ -245,7 +287,7 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
         if (metrics.maxThumbTop > 0) {
           nextScrollTop = (desiredThumbTop / metrics.maxThumbTop) * metrics.maxScrollTop
         }
-        scrollToNow(nextScrollTop, true, metrics.maxScrollTop)
+        scrollToNowRef.current(nextScrollTop, true, metrics.maxScrollTop)
       }
 
       thumb.addEventListener("pointerdown", handleThumbPointerDown)
@@ -262,8 +304,9 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
         thumb.removeEventListener("pointercancel", stopDrag)
         thumb.removeEventListener("lostpointercapture", stopDrag)
         track.removeEventListener("pointerdown", handleTrackPointerDown)
+        clearDrag(false)
       }
-    }, [metricsRef, scrollToNow])
+    }, [metricsRef])
 
     useEffect(() => {
       const host = hostRef.current
@@ -288,7 +331,7 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
         if (!metrics.isScrollable) return
 
         const deltaY = normalizeWheelDelta(event, metrics.viewportHeight)
-        if (deltaY === 0) return
+        if (deltaY === 0 || nativeDescendantCanScroll(event, viewport, deltaY)) return
 
         event.preventDefault()
         event.stopPropagation()

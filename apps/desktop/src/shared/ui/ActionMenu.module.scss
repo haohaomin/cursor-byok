@@ -51,6 +51,13 @@
   }
 }
 
+// Informational text is readable content, not a disabled menu action.
+@media not all and (forced-colors: active) {
+  :where(:root[data-theme="default-light"]) .menu .textItem {
+    color: color-mix(in srgb, var(--vscode-descriptionForeground) 70%, var(--vscode-foreground));
+  }
+}
+
 .longMenu {
   width: min(320px, calc(100vw - 20px));
   overflow-y: hidden;

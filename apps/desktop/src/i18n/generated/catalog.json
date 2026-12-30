@@ -1519,7 +1519,7 @@
         },
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 252,
+          "line": 261,
           "column": 21
         }
       ]
@@ -2749,7 +2749,7 @@
         },
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 356,
+          "line": 374,
           "column": 102
         }
       ]
@@ -4218,7 +4218,7 @@
       "refs": [
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 188,
+          "line": 196,
           "column": 54
         }
       ]
@@ -6558,7 +6558,7 @@
         },
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 188,
+          "line": 196,
           "column": 64
         }
       ]
@@ -7499,7 +7499,7 @@
         },
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 357,
+          "line": 375,
           "column": 67
         }
       ]
@@ -10870,7 +10870,7 @@
       "refs": [
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 265,
+          "line": 274,
           "column": 21
         }
       ]
@@ -11179,7 +11179,7 @@
       "refs": [
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 322,
+          "line": 339,
           "column": 49
         }
       ]

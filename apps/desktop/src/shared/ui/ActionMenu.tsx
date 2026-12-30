@@ -152,7 +152,26 @@ function RouteActionMenu({ label, items, disabled, triggerRef }: ActionMenuProps
           pendingFocus.current = null;
           focusAction(node);
         }
-        return () => restoreFocusOnRemoval(node, menu);
+        return () => {
+          const popup = menu.current;
+          const focusedEnabled = document.activeElement === node && !node.disabled;
+          restoreFocusOnRemoval(node, menu);
+          if (!popup || !focusedEnabled) return;
+          // The ref is retired before a host update. A still-mounted focused
+          // action becoming disabled can lose native focus to body even
+          // though its menu remains open. Return to that exact menu only.
+          queueMicrotask(() => {
+            const active = document.activeElement;
+            if (node.isConnected && node.disabled && popup.isConnected &&
+                popup === menu.current && popup.contains(node) &&
+                document.hasFocus() && popup.getClientRects().length > 0 &&
+                getComputedStyle(popup).visibility === "visible" &&
+                !popup.closest("[inert],[hidden],[aria-hidden=true]") &&
+                (active === document.body || active === node)) {
+              popup.focus({ preventScroll: true });
+            }
+          });
+        };
       }}
       type="button"
       role="menuitem"

@@ -1,6 +1,7 @@
 import { restoreFocusOnRemoval } from "./virtualFocus";
+import { buildModelSelectLookup } from "./modelSelectLookup";
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefCallback } from "react";
 import { createPortal } from "react-dom";
 import { useKeepAliveContext } from "keepalive-for-react";
 import { Icon, type IconProps } from "./Icon";
@@ -44,11 +45,12 @@ function groupedItems(options: ModelSelectOption[]): MenuItem[] {
   ]);
 }
 
-function GroupCheckbox({ label, options, selected, onChange }: {
+function GroupCheckbox({ label, options, selected, onChange, rowRef }: {
   label: string;
   options: ModelSelectOption[];
   selected: Set<string>;
   onChange: (checked: boolean) => void;
+  rowRef: RefCallback<HTMLLabelElement>;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const selectedCount = options.filter((option) => selected.has(option.value)).length;
@@ -59,7 +61,7 @@ function GroupCheckbox({ label, options, selected, onChange }: {
     if (input.current) input.current.indeterminate = indeterminate;
   }, [indeterminate]);
 
-  return <label className={styles.group}>
+  return <label ref={rowRef} className={styles.group}>
     <input
       ref={input}
       type="checkbox"
@@ -97,7 +99,7 @@ function RouteModelSelect(props: ModelSelectProps) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ left: 0, top: 0, width: 220, maxHeight: 280 });
   const items = useMemo(() => groupedItems(options), [options]);
-  const orderedOptions = useMemo(() => items.flatMap((item) => item.kind === "option" ? [item.option] : []), [items]);
+  const { orderedOptions, firstByValue } = useMemo(() => buildModelSelectLookup(items), [items]);
   const selected = useMemo(
     () => new Set(mode === "multiple" ? props.value : [props.value]),
     [mode, props.value],
@@ -148,7 +150,7 @@ function RouteModelSelect(props: ModelSelectProps) {
   };
   const focusOption = (value: string) => {
     // The virtual index includes provider headers, unlike the keyboard order.
-    const index = items.findIndex((item) => item.kind === "option" && item.option.value === value);
+    const index = firstByValue.get(value)?.itemIndex ?? -1;
     pendingFocus.current = index < 0 ? null : value;
     if (disabled || !listbox.current?.contains(document.activeElement)) {
       pendingFocus.current = null;
@@ -165,6 +167,12 @@ function RouteModelSelect(props: ModelSelectProps) {
     if (node.dataset.modelSelectValue === pendingFocus.current) queueMicrotask(() => finishPendingFocus(node));
     return () => restoreFocusOnRemoval(node, listbox);
   };
+  // Group checkboxes are virtual rows too. A real focused-row removal must
+  // retain the open list's keyboard owner, without changing normal Tab order.
+  const bindGroupRow = useCallback((node: HTMLLabelElement | null) => {
+    if (!node) return;
+    return () => restoreFocusOnRemoval(node, listbox);
+  }, [listbox]);
   const onListScroll = () => {
     if (pendingFocus.current !== null) { finishPendingFocus(); return; }
     const current = focusedOption();
@@ -210,7 +218,8 @@ function RouteModelSelect(props: ModelSelectProps) {
     event.stopPropagation();
     if (disabled || !orderedOptions.length) return;
     const row = focusedOption();
-    const active = orderedOptions.findIndex((option) => option.value === (pendingFocus.current ?? row?.dataset.modelSelectValue));
+    const activeValue = pendingFocus.current ?? row?.dataset.modelSelectValue;
+    const active = activeValue === undefined ? -1 : firstByValue.get(activeValue)?.orderIndex ?? -1;
     if (key === "Enter" || key === " ") {
       if (pendingFocus.current === null && active >= 0 && row && visibleOption(row)) choose(orderedOptions[active]);
       return;
@@ -222,7 +231,7 @@ function RouteModelSelect(props: ModelSelectProps) {
     if (next < 0) {
       const visible = optionRows().filter(visibleOption);
       const value = (down ? visible[0] : visible.at(-1))?.dataset.modelSelectValue;
-      next = orderedOptions.findIndex((option) => option.value === value);
+      next = value === undefined ? -1 : firstByValue.get(value)?.orderIndex ?? -1;
     }
     focusOption(orderedOptions[next < 0 ? (down ? 0 : last) : next].value);
   };
@@ -263,7 +272,14 @@ function RouteModelSelect(props: ModelSelectProps) {
         className={styles.clear}
         disabled={disabled}
         aria-label={t("清除{label}筛选", { label })}
-        onClick={() => props.onChange([])}
+        onClick={(event) => {
+          // The clear button disappears with the last selected value. Keep
+          // keyboard/assistive activation in the same picker and tab order.
+          if (event.detail === 0 && document.activeElement === event.currentTarget) {
+            trigger.current?.focus({ preventScroll: true });
+          }
+          props.onChange([]);
+        }}
       ><Icon icon={windowCloseIcon} size="1.1em" /></button>}
     </div>
     {open && createPortal(<div
@@ -290,7 +306,8 @@ function RouteModelSelect(props: ModelSelectProps) {
             const next = controls[(current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length];
             if (next === listbox.current) {
               next.focus({ preventScroll: true });
-              const last = orderedOptions.find(option => option.value === lastFocusedOption.current) ?? orderedOptions[0];
+              const lastIndex = lastFocusedOption.current === null ? -1 : firstByValue.get(lastFocusedOption.current)?.orderIndex ?? -1;
+              const last = orderedOptions[lastIndex] ?? orderedOptions[0];
               if (last) focusOption(last.value);
             } else next.focus();
           }
@@ -323,6 +340,7 @@ function RouteModelSelect(props: ModelSelectProps) {
         >{(item) => item.kind === "group"
           ? mode === "multiple"
             ? <GroupCheckbox
+                rowRef={bindGroupRow}
                 label={item.label}
                 options={item.options}
                 selected={selected}
