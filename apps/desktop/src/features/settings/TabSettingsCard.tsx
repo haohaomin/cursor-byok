@@ -80,7 +80,7 @@ export function TabSettingsCard({
             placeholder="https://tab.leokun.cn"
             aria-label={t("TAB 服务地址")}
             onChange={(event) => onDraftChange({ ...draft, address: event.target.value })}
-            onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing && !saving) onSave(); }}
+            onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && !saving) onSave(); }}
           /></div>
         </div>}
       </> : <>

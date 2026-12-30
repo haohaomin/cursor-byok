@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { api, type CompactionSettings, type PortSettings, type ProxySettings, type ProxySettingsInput, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
 import { PageContent } from "../../shell/layout/PageContent";
+import { useManualSettingsRefreshRevision } from "../../shell/PageActions";
 import { LegacyModelImport } from "../models/LegacyModelImport";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { CursorPromptsCard } from "./CursorPromptsCard";
@@ -29,6 +31,16 @@ import { appStore, UNCONFIRMED_PORT_SETTINGS, useAppStore } from "../../shared/s
 import { themeOptions } from "../../shared/theme/theme";
 import styles from "./SettingsPage.module.scss";
 
+function proxyDraftOf(settings: ProxySettings): ProxySettingsInput {
+  return {
+    mode: settings.mode,
+    address: settings.address,
+    auth_enabled: settings.auth_enabled,
+    username: settings.username,
+    password: "",
+  };
+}
+
 function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
   return {
     promptFile: settings.auto_compaction_prompt_file,
@@ -39,6 +51,10 @@ function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
 }
 
 export function SettingsPage() {
+  const { active, _cacheKey } = useKeepAliveContext();
+  const routeActive = !_cacheKey || active;
+  const manualSettingsRefreshRevision = useManualSettingsRefreshRevision();
+  const handledStorageRefresh = useRef(manualSettingsRefreshRevision);
   const { busy, detailed, ports, theme, themeSaving } = useAppStore();
   const portsReady = ports !== UNCONFIRMED_PORT_SETTINGS;
   const appApi = useAppApiSettings();
@@ -49,6 +65,7 @@ export function SettingsPage() {
   const [servicePort, setServicePort] = useState(String(ports.service_port));
   const [portEditBase, setPortEditBase] = useState<PortSettings | null>(null);
   const [savingPorts, setSavingPorts] = useState(false);
+  const { detailedSaving } = useAppStore();
   const [storage, setStorage] = useState<
     { phase: "loading"; retrying: boolean } | { phase: "failed" } | { phase: "ready"; counts: StatisticsStorage }
   >({ phase: "loading", retrying: false });
@@ -77,11 +94,19 @@ export function SettingsPage() {
     void readStorage();
     return () => { storageRead.current = null; };
   }, [readStorage]);
+  useEffect(() => {
+    if (handledStorageRefresh.current === manualSettingsRefreshRevision) return;
+    handledStorageRefresh.current = manualSettingsRefreshRevision;
+    // Keep activation and manual refresh independent without canceling an active read.
+    if (routeActive) void readStorage();
+  }, [manualSettingsRefreshRevision, readStorage, routeActive]);
 
   const [outboundProxy, setOutboundProxy] = useState<ProxySettings | null>(null);
+  const confirmedProxy = useRef<ProxySettings | null>(null);
   const [proxyReadFailed, setProxyReadFailed] = useState(false);
   const proxyRead = useRef<symbol | null>(null);
   const [proxyDraft, setProxyDraft] = useState<ProxySettingsInput>({ mode: "default", address: "", auth_enabled: false, username: "", password: "" });
+  const proxyDraftEdited = useRef(false);
   const [editingProxy, setEditingProxy] = useState(false);
   const [savingProxy, setSavingProxy] = useState(false);
   const proxySavePending = useRef(false);
@@ -93,6 +118,7 @@ export function SettingsPage() {
   const [savingTab, setSavingTab] = useState(false);
   const tabSavePending = useRef(false);
   const [compaction, setCompaction] = useState<CompactionSettings | null>(null);
+  const [compactionReadPhase, setCompactionReadPhase] = useState<"loading" | "retrying" | "failed" | "ready">("loading");
   const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ promptFile: "", timeoutSecs: "", outputTokens: "", reserveTokens: "" });
   const [compactionEditBase, setCompactionEditBase] = useState<CompactionSettings | null>(null);
   const [savingCompaction, setSavingCompaction] = useState(false);
@@ -105,8 +131,13 @@ export function SettingsPage() {
     setProxyReadFailed(false);
     try {
       const next = await api.proxySettings();
-      // Read updates the confirmed settings only. An open editor keeps its draft.
-      if (proxyRead.current === request) setOutboundProxy(next);
+      if (proxyRead.current === request) {
+        confirmedProxy.current = next;
+        setOutboundProxy(next);
+        // A clean editor follows the whole accepted connection configuration.
+        // Explicit local connection/credential edits keep their original ownership.
+        if (!proxyDraftEdited.current) setProxyDraft(proxyDraftOf(next));
+      }
     } catch (cause: unknown) {
       if (proxyRead.current !== request) return;
       setProxyReadFailed(true);
@@ -115,23 +146,30 @@ export function SettingsPage() {
       if (proxyRead.current === request) proxyRead.current = null;
     }
   }, [message]);
-  useEffect(() => {
-    const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
-    void readProxySettings();
-    if (!compactionSavePending.current) {
-      const request = Symbol();
-      compactionRead.current = request;
-      void api.compactionSettings().then((next) => {
-        // The refresh updates confirmed data only, not the open editor.
-        if (compactionRead.current === request) setCompaction(next);
-      }).catch((cause: unknown) => {
-        if (compactionRead.current === request) report(cause);
-      }).finally(() => {
-        if (compactionRead.current === request) compactionRead.current = null;
-      });
+  const readCompactionSettings = useCallback(async (retrying = false) => {
+    if (compactionRead.current !== null || compactionSavePending.current) return;
+    const request = Symbol();
+    compactionRead.current = request;
+    setCompactionReadPhase(retrying ? "retrying" : "loading");
+    try {
+      const next = await api.compactionSettings();
+      if (compactionRead.current !== request) return;
+      // The refresh updates confirmed data only, not the open editor.
+      setCompaction(next);
+      setCompactionReadPhase("ready");
+    } catch (cause: unknown) {
+      if (compactionRead.current !== request) return;
+      setCompactionReadPhase("failed");
+      message(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (compactionRead.current === request) compactionRead.current = null;
     }
+  }, [message]);
+  useEffect(() => {
+    void readProxySettings();
+    void readCompactionSettings();
     return () => { proxyRead.current = null; compactionRead.current = null; };
-  }, [message, readProxySettings]);
+  }, [readProxySettings, readCompactionSettings]);
   const readTabSettings = useCallback(async () => {
     if (tabRead.current !== null || tabSavePending.current) return;
     const request = Symbol();
@@ -220,25 +258,37 @@ export function SettingsPage() {
     }
   };
   const editProxy = () => {
-    if (!outboundProxy) return;
-    setProxyDraft({ mode: outboundProxy.mode, address: outboundProxy.address, auth_enabled: outboundProxy.auth_enabled, username: outboundProxy.username, password: "" });
+    const confirmed = confirmedProxy.current;
+    if (!confirmed) return;
+    proxyDraftEdited.current = false;
+    setProxyDraft(proxyDraftOf(confirmed));
     setEditingProxy(true);
   };
   const cancelProxyEdit = () => {
-    if (outboundProxy) {
-      setProxyDraft({ mode: outboundProxy.mode, address: outboundProxy.address, auth_enabled: outboundProxy.auth_enabled, username: outboundProxy.username, password: "" });
-    }
+    proxyDraftEdited.current = false;
+    const confirmed = confirmedProxy.current;
+    if (confirmed) setProxyDraft(proxyDraftOf(confirmed));
     setEditingProxy(false);
   };
+  const changeProxyDraft = (draft: ProxySettingsInput) => {
+    proxyDraftEdited.current = true;
+    setProxyDraft(draft);
+  };
   const saveProxy = async () => {
-    if (proxySavePending.current) return;
+    const confirmed = confirmedProxy.current;
+    if (proxySavePending.current || !confirmed) return;
+    // The accepted read can settle before React renders. A clean Save uses
+    // that current entire confirmed public bundle, never the old render.
+    const submitted = proxyDraftEdited.current ? proxyDraft : proxyDraftOf(confirmed);
     proxySavePending.current = true;
     proxyRead.current = null; // An older read must not replace the save's confirmed result.
     try {
       setSavingProxy(true);
-      const saved = await api.setProxySettings({ ...proxyDraft, password: proxyDraft.password || undefined });
+      const saved = await api.setProxySettings({ ...submitted, password: submitted.password || undefined });
+      confirmedProxy.current = saved;
+      proxyDraftEdited.current = false;
       setOutboundProxy(saved);
-      setProxyDraft({ mode: saved.mode, address: saved.address, auth_enabled: saved.auth_enabled, username: saved.username, password: "" });
+      setProxyDraft(proxyDraftOf(saved));
       setEditingProxy(false);
       message(t("代理设置已保存"));
     } catch (cause) {
@@ -345,7 +395,7 @@ export function SettingsPage() {
           {detailed === null ? (
             <small role="status">{busy ? t("正在加载…") : t("详细模式状态未确认，请刷新。")}</small>
           ) : (
-            <Checkbox label={t("详细模式")} checked={detailed} onChange={(checked) => void appStore.updateDetailed(checked)} />
+            <Checkbox label={t("详细模式")} checked={detailed} disabled={detailedSaving} onChange={(checked) => void appStore.updateDetailed(checked)} />
           )}
         </div>
       </TitledCard>
@@ -406,11 +456,11 @@ export function SettingsPage() {
       <AppApiSettingsCard baseUrl={new URL("/byok/app/v1", window.location.href).href} {...appApi} />
       <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy}
         retryRead={!outboundProxy && proxyReadFailed ? () => void readProxySettings() : undefined}
-        onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
+        onDraftChange={changeProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
       <TabSettingsCard settings={tabSettings} readFailed={tabReadFailed} onRetry={() => void readTabSettings()}
         draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft}
         onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
-      <CompactionSettingsCard settings={compaction} draft={compactionDraft} editing={compactionEditBase !== null} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
+      <CompactionSettingsCard settings={compaction} readPhase={compactionReadPhase} onRetry={() => void readCompactionSettings(true)} draft={compactionDraft} editing={compactionEditBase !== null} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
       <CursorPromptsCard />
       <CommitSettingsCard />
       <ExploreSettingsCard />

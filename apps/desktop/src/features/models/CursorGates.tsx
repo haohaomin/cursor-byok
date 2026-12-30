@@ -14,10 +14,10 @@ export function CursorCaProvider({ children }: { children: ReactNode }) {
 
 export function CursorCaGate({ busy, waitingForRefresh, onInitialize, onRefresh, children }: { busy: boolean; waitingForRefresh: boolean; onInitialize: () => void; onRefresh: () => void; children: ReactNode }) {
   const ready = useContext(CaReady);
-  const { cursorHarness, error } = useAppStore();
+  const { cursorHarness, requiredRefreshError } = useAppStore();
   if (!cursorHarness) return <div className={styles.gate}>
-    {error
-      ? <strong role="alert">{t("错误：{error}", { error })}</strong>
+    {requiredRefreshError
+      ? <strong role="alert">{t("错误：{error}", { error: requiredRefreshError })}</strong>
       : <strong role="status">{t("加载中…")}</strong>}
   </div>;
   if (ready) return children;

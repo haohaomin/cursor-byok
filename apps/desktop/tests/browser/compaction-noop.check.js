@@ -27,7 +27,7 @@ async page => {
   check((await patches()).length === 0, 'An equivalent numeric representation wrote settings');
 
   await edit.click(); await timeout.fill('29'); await save.click();
-  await page.getByText('自动压缩超时必须是 30 到 3600 之间的整数', { exact: true }).waitFor();
+  await page.getByRole('status').filter({ hasText: /^自动压缩超时必须是 30 到 3600 之间的整数$/ }).waitFor();
   check(await timeout.inputValue() === '29' && (await patches()).length === 0, 'Invalid edit was accepted');
 
   await timeout.fill('181'); await save.click(); await failure.waitFor();

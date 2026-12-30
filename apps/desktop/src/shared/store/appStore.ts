@@ -39,11 +39,14 @@ export type AppSnapshot = {
   overview: Overview;
   overviewModels: { applied: string[]; draft: string[] };
   detailed: boolean | null;
+  detailedSaving: boolean;
   ports: PortSettings;
   pricing: TokenPricingSettings;
   modelPricing: ModelTokenPricing[];
   busy: boolean;
   error: string | null;
+  // Keep the cause of a failed required refresh with the unavailable Cursor gate.
+  requiredRefreshError: string | null;
   theme: ThemeId;
   themeSaving: boolean;
   cursorHarness: CursorHarnessStatus | null;
@@ -89,11 +92,13 @@ let snapshot: AppSnapshot = {
     token_usage_series: [],
   },
   detailed: null,
+  detailedSaving: false,
   ports: UNCONFIRMED_PORT_SETTINGS,
   pricing: DEFAULT_TOKEN_PRICING,
   modelPricing: [],
   busy: false,
   error: null,
+  requiredRefreshError: null,
   theme: savedTheme(),
   themeSaving: false,
   cursorHarness: null,
@@ -299,12 +304,13 @@ export const appStore = {
     const portsRevisionAtStart = portsRevision;
     const harnessRevisionAtStart = cursorHarnessRevision;
     const pricingRevisionAtStart = pricingRevision;
-    update({ busy: true, error: null });
+    update({ busy: true, error: null, requiredRefreshError: null });
     // Optional model-group statistics must not gate configuration or global refresh.
     void refreshAliasStatistics();
+    let callsToAwait: Promise<void> | null = null;
     try {
       const configuration = readAliasConfiguration();
-      const [models, overview, settings, ports, tokenPricing, cursorHarness, pluginRuntime, modelChannels, aliasConfiguration] = await Promise.all([
+      const required = [
         api.models(),
         api.overview(),
         api.observability().then(({ detailed }) => ({ detailed })),
@@ -322,12 +328,16 @@ export const appStore = {
         }),
         api.channels(),
         configuration.result,
-        // Both the global and polling paths publish through one ordering gate.
-        appStore.refreshCalls(),
+      ] as const;
+      // Both the global and polling paths publish through one ordering gate.
+      // Start the call read in its original order, independently of configuration publication.
+      const callsReceipt = appStore.refreshCalls();
+      const [models, overview, settings, ports, tokenPricing, cursorHarness, pluginRuntime, modelChannels, aliasConfiguration] = await Promise.all([
+        ...required,
         // Publish plugin reads independently: an unrelated API failure must not
         // discard a successfully fetched, newer plugin snapshot.
         appStore.refreshPlugins(),
-      ]);
+      ] as const);
       if (refreshId === refreshRevision) {
         // This refresh owns its copy of the GET value. Reconcile at publication,
         // not when the GET resolves: another member of Promise.all may still be pending.
@@ -345,11 +355,17 @@ export const appStore = {
           ...(pluginRuntime && acceptPluginRuntimeRead(pluginRevisionAtStart, pluginRuntimeRequest) ? { pluginRuntime } : {}),
         });
       }
+      callsToAwait = callsReceipt;
     } catch (cause) {
-      if (refreshId === refreshRevision) update({ error: cause instanceof Error ? cause.message : String(cause) });
+      if (refreshId === refreshRevision) {
+        const error = cause instanceof Error ? cause.message : String(cause);
+        update({ error, requiredRefreshError: error });
+      }
     } finally {
       if (refreshId === refreshRevision) update({ busy: false });
     }
+    // Keep the awaited-success contract without re-locking the interface.
+    if (callsToAwait) await callsToAwait;
   },
 
   async deleteModel(modelHash: string) {
@@ -599,11 +615,17 @@ export const appStore = {
     await perform(() => api.openCallDetails(callId));
   },
   async updateDetailed(detailed: boolean) {
-    await perform(async () => {
-      const saved = await api.setObservability(detailed);
-      detailedSaveRevision += 1;
-      update(saved);
-    });
+    if (snapshot.detailedSaving) return;
+    update({ detailedSaving: true });
+    try {
+      await perform(async () => {
+        const saved = await api.setObservability(detailed);
+        detailedSaveRevision += 1;
+        update(saved);
+      });
+    } finally {
+      update({ detailedSaving: false });
+    }
   },
   async updatePorts(ports: PortSettings) {
     try {
