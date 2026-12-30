@@ -8,7 +8,7 @@
 
 .compactSelect { display: none; }
 
-@media (max-width: 900px) {
+@media not all and (min-width: 1100px) {
   .root .presets { display: none; }
   .compactSelect {
     display: block;
@@ -48,6 +48,37 @@
     &:last-child { border-right: 0; }
     &:hover { color: var(--vscode-foreground); background: var(--vscode-list-hoverBackground); }
     &[aria-pressed="true"] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); }
+  }
+}
+
+// Keep the original six independent controls on wide layouts. Long translated
+// labels may wrap to two lines rather than overflow the fixed toolbar band.
+@media (min-width: 1100px) {
+  .root {
+    min-width: 0;
+
+    > div:first-child {
+      min-width: 0;
+      flex: 0 1 auto;
+    }
+
+    > button {
+      flex: 0 0 25px;
+    }
+  }
+
+  .presets {
+    min-width: 0;
+    align-items: stretch;
+
+    button {
+      flex: 0 1 auto;
+      min-width: min-content;
+      height: auto;
+      min-height: 25px;
+      line-height: 1.1;
+      white-space: normal;
+    }
   }
 }
 
@@ -121,5 +152,13 @@
 
     &:hover { color: var(--vscode-foreground); background: var(--vscode-list-hoverBackground); }
     &[aria-pressed="true"] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); border-color: transparent; }
+  }
+}
+
+// Ordinary enabled preset text needs readable contrast on light surfaces.
+@media not all and (forced-colors: active) {
+  :where(:root[data-theme="default-light"]) .presets button:not([aria-pressed="true"]):not(:hover),
+  :where(:root[data-theme="default-light"]) .quickPresets button:not([aria-pressed="true"]):not(:hover) {
+    color: color-mix(in srgb, var(--vscode-descriptionForeground) 70%, var(--vscode-foreground));
   }
 }

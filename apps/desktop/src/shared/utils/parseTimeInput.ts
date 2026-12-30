@@ -25,7 +25,12 @@ const RELATIVE_UNIT_MS: Record<string, number> = {
 
 function localDate(parts: RegExpMatchArray) {
   const [, year, month, day, hour = "0", minute = "0", second = "0"] = parts;
-  const value = new Date(+year, +month - 1, +day, +hour, +minute, +second);
+  const part = (value: string) => value.padStart(2, "0");
+  // The numeric Date constructor interprets years 0–99 as 1900–1999.
+  // A four-digit ISO local timestamp keeps the explicit calendar year.
+  const value = +year < 100
+    ? new Date(`${year}-${part(month)}-${part(day)}T${part(hour)}:${part(minute)}:${part(second)}`)
+    : new Date(+year, +month - 1, +day, +hour, +minute, +second);
   return value.getFullYear() === +year
     && value.getMonth() === +month - 1
     && value.getDate() === +day
@@ -61,25 +66,47 @@ function hasImpossibleCalendarDate(value: string) {
       && !validCalendarDate(+third, +second, +first)
       && !(third.length <= 3 && validCalendarDate(+first, +second, +third));
   }
-  const monthMiddle = text.match(/(?:^|[\s,])(\d+)[\s,/-]+((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)[\s,/-]+(\d+)(?![\d:])/);
-  const monthFirst = text.match(/(?:^|[\s,])((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)[\s,/-]+(\d+)[\s,/-]+(\d+)(?![\d:])/);
+  const monthMiddle = text.match(/(?:^|[\s,])(\d+)[\s,./-]*((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)[\s,./-]*(\d+)(?![\d:])/);
+  const monthFirst = text.match(/(?:^|[\s,])((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)[\s,./-]*(\d+)[\s,./-]+(\d+)(?![\d:])/);
   const named = monthMiddle ? { first: monthMiddle[1], month: monthMiddle[2], second: monthMiddle[3] }
     : monthFirst ? { first: monthFirst[2], month: monthFirst[1], second: monthFirst[3] }
     : null;
   if (named) {
     const month = ENGLISH_MONTHS.indexOf(named.month.slice(0, 3)) + 1;
     // Date.parse permits both 28 Feb 2026 and 2026 Feb 28, with either a named
-    // month first or in the middle. A first number >31 unambiguously denotes a year.
-    return +named.first > 31
+    // month first or in the middle. Zero cannot denote a day, so native legacy
+    // zero-year forms (e.g. Feb00 29) also use the first number as the year.
+    return +named.first === 0 || +named.first > 31
       ? !validCalendarDate(+named.first, month, +named.second)
       : !validCalendarDate(+named.second, month, +named.first);
+  }
+
+  // Recognize ordinary numeric month/day shorthand only when the native
+  // parser confirms that it interpreted the same syntax as a calendar day.
+  // The safe mid-month probe cannot cross a month or year in any time zone.
+  // Keep an optional recognized English weekday or zone prefix in that probe.
+  const numericText = text.trim();
+  const numericYearless = numericText.match(/^(?:(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|gmt|utc|est|edt|cst|cdt|mst|mdt|pst|pdt)(?:\s*,\s*|\s+))?(\d{1,2})(?:\s*[-/.]\s*|\s+)(\d{1,2})(?=(?:\s+\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s+(?:am|pm))?)?(?:\s*(?:(?:gmt|utc)(?:[+-]\d{1,2}(?::?\d{2})?)?|z|est|edt|cst|cdt|mst|mdt|pst|pdt)|\s+[+-]\d{2}:?\d{2})?\s*$)/);
+  if (numericYearless) {
+    const [, writtenMonth, writtenDay] = numericYearless;
+    const month = +writtenMonth, day = +writtenDay;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && !validCalendarDate(2001, month, day)) {
+      const safe = numericYearless[0].replace(/\d+$/, "15") + numericText.slice(numericYearless[0].length);
+      const parsed = Date.parse(safe);
+      if (Number.isFinite(parsed)) {
+        const probe = new Date(parsed);
+        if (probe.getUTCMonth() + 1 === month && probe.getUTCDate() >= 14 && probe.getUTCDate() <= 16) {
+          return !validCalendarDate(probe.getUTCFullYear(), month, day);
+        }
+      }
+    }
   }
 
   // The native fallback also accepts month/day text without a year. Preserve
   // shorthand month/year (such as Feb 2026), but reject impossible day numbers.
   // A following clock component must not be interpreted as a year.
-  const monthDay = text.match(/(?:^|[\s,])((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)[\s,/-]+(\d+)(?![\d:])/);
-  const dayMonth = text.match(/(?:^|[\s,])(\d+)[\s,/-]+((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)(?![a-z])/);
+  const monthDay = text.match(/(?:^|[\s,])((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)[\s,./-]*(\d+)(?![\d:])/);
+  const dayMonth = text.match(/(?:^|[\s,])(\d+)[\s,./-]*((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\.?(?![a-z])/);
   const yearless = monthDay ? { match: monthDay, month: monthDay[1], day: +monthDay[2] }
     : dayMonth ? { match: dayMonth, month: dayMonth[2], day: +dayMonth[1] }
     : null;
@@ -142,10 +169,25 @@ export function parseTimeInput(input: string, now = new Date()): number | null {
   if (hasImpossibleCalendarDate(value)) return null;
 
   const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  if (!Number.isFinite(parsed)) return null;
+  // Fractional local ISO timestamps use the native fallback, but it can roll a
+  // nonexistent daylight-saving clock time forward. Check the written local
+  // clock just as the whole-second path does. Preserve explicit offsets and
+  // native ISO 24:00 (the following midnight), and native sub-ms truncation.
+  const localFraction = value.match(/^(\d{4})-(\d{2})-(\d{2})[t ](\d{2}):(\d{2}):(\d{2})\.(\d+)$/);
+  if (localFraction && localFraction[4] !== "24") {
+    const [, year, month, day, hour, minute, second, fraction] = localFraction;
+    const date = new Date(parsed);
+    if (date.getFullYear() !== +year || date.getMonth() !== +month - 1 || date.getDate() !== +day
+      || date.getHours() !== +hour || date.getMinutes() !== +minute || date.getSeconds() !== +second
+      || date.getMilliseconds() !== +(fraction.slice(0, 3).padEnd(3, "0"))) return null;
+  }
+  return parsed;
 }
 
 export function formatTimeInput(date: Date) {
   const part = (number: number) => String(number).padStart(2, "0");
-  return `${date.getFullYear()}-${part(date.getMonth() + 1)}-${part(date.getDate())} ${part(date.getHours())}:${part(date.getMinutes())}`;
+  const year = date.getFullYear();
+  const yearText = year >= 0 && year < 1000 ? String(year).padStart(4, "0") : String(year);
+  return `${yearText}-${part(date.getMonth() + 1)}-${part(date.getDate())} ${part(date.getHours())}:${part(date.getMinutes())}`;
 }

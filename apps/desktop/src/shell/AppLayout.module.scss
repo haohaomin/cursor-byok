@@ -177,6 +177,24 @@
   }
 }
 
+// Only the Overview has the non-scrollable action card. Reserve its title
+// space before laying out the wide range controls; normal translated labels
+// may wrap locally, rather than covering the page heading or clipping refresh.
+@media (min-width: 1100px) {
+  .actionRegion:has(> .actions:not(.scrollableActions)) {
+    max-width: calc(min(calc(100% - 2 * var(--app-page-padding)), var(--app-page-max-width)) - 128px);
+  }
+
+  .actions:not(.scrollableActions) {
+    padding-block: 2px;
+
+    > .pageActions {
+      min-width: 0;
+      flex-shrink: 1;
+    }
+  }
+}
+
 // The overview has its own responsive range control. Other pages can have
 // arbitrarily wide action groups: keep their intrinsic controls in a real,
 // keyboard- and pointer-scrollable strip instead of pushing them behind the
