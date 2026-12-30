@@ -335,12 +335,24 @@ pub(crate) async fn preflight(
         // The channel restricts new selections, not /summarize on an existing
         // conversation. Resolve only this ambiguous case before replacing it.
         let mut action = request.action.as_mut().and_then(|a| a.action.as_mut());
-        if let Some(Action::UserMessageAction(user)) = action.as_deref_mut() {
-            if let Some(user) = user
+        if let Some(Action::UserMessageAction(batch)) = action.as_deref_mut() {
+            if let Some(user) = batch
                 .user_message
                 .as_mut()
                 .filter(|user| user.is_direct_user_input())
             {
+                // Only the current text decides admission. A note can supply
+                // its bytes, but must never trigger its own KV read here.
+                blobs
+                    .cache_matching(
+                        user.pending_text_blob().into_iter(),
+                        batch
+                            .prepend_user_messages
+                            .iter()
+                            .filter(|note| !note.text.is_empty())
+                            .map(|note| note.text.as_bytes()),
+                    )
+                    .await?;
                 blobs.hydrate_user_text(user).await?;
             }
         }

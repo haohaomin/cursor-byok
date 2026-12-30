@@ -12,6 +12,86 @@ const ID: &str = "manual-input";
 const MODEL: &str = "test-model";
 
 #[tokio::test]
+async fn hidden_model_recognizes_only_the_referenced_command_in_the_same_batch() {
+    use cursor_server::{model::ModelChannelSelection, store::BlobId};
+
+    let (_dir, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&windowed_model(MODEL, None))
+        .await
+        .unwrap()
+        .model_hash;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("ORIGINAL_REPLY", 100, 10));
+    provider.push(text_response("ARCHIVED", 100, 10));
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let state = run(
+        &registry,
+        "initial",
+        user_request(ID, "first", "ORIGINAL_GOAL", &model, None),
+    )
+    .await
+    .checkpoints
+    .pop()
+    .unwrap();
+    store
+        .select_model_channel(&ModelChannelSelection::None)
+        .await
+        .unwrap();
+    let command = "\u{feff} /summarize\n";
+    let ordinary = "ANOTHER_QUESTION";
+    let referenced = |text: &str| {
+        let mut message = summary_request(ID, &model, state.clone());
+        let Some(Client::RunRequest(request)) = &mut message.message else {
+            unreachable!()
+        };
+        let Some(Action::UserMessageAction(action)) = &mut request.action.as_mut().unwrap().action
+        else {
+            unreachable!()
+        };
+        let user = action.user_message.as_mut().unwrap();
+        user.text.clear();
+        user.text_blob_id = Some(BlobId::digest(text.as_bytes()).as_bytes().to_vec());
+        for (id, text) in [("command", command), ("other", ordinary)] {
+            action.prepend_user_messages.push(pb::UserMessage {
+                text: text.into(),
+                message_id: id.into(),
+                ..Default::default()
+            });
+        }
+        if text == ordinary {
+            action.prepend_user_messages.push(pb::UserMessage {
+                message_id: "unrelated".into(),
+                text_blob_id: Some(BlobId::digest(b"unavailable").as_bytes().to_vec()),
+                ..Default::default()
+            });
+        }
+        message
+    };
+
+    let denied = run(&registry, "ordinary", referenced(ordinary)).await;
+    assert!(
+        matches!(denied.end_stream, EndStream::Failure { error } if error.message.contains("not published"))
+    );
+    assert_eq!(provider.requests().len(), 1);
+    let summary = run(&registry, "compact", referenced(command)).await;
+    assert_eq!(summary.summary, "ARCHIVED");
+    let archived = summary.checkpoints.last().unwrap();
+    assert_eq!(archived.summary_archives.len(), 1);
+    assert!(archived.turns.starts_with(&state.turns));
+    let calls = provider.requests();
+    assert_eq!(calls.len(), 2);
+    let history = serde_json::to_string(&calls[1].history).unwrap();
+    assert!(history.contains("ORIGINAL_REPLY"));
+    assert!(!history.contains(ordinary));
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn manual_summary_defers_user_input_until_normal_tools_are_available() {
     check(false, Outcome::Complete).await;
 }
