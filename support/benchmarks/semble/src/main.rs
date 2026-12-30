@@ -1,6 +1,8 @@
 //! Reproducible Semble and CodeGraph comparison on React and Vue.
 
 #[cfg(test)]
+mod adapter_latency_values_tests;
+#[cfg(test)]
 mod cache_size_tests;
 mod case;
 mod codegraph;
@@ -375,6 +377,18 @@ fn codegraph_track(track: &AdapterTrack, suite: &Suite) -> Result<TrackReport, S
                 track.name, query.id
             )
         })?;
+        if let Some(index) = query
+            .durations_ms
+            .iter()
+            .position(|sample| !sample.is_finite() || *sample < 0.0)
+        {
+            return Err(format!(
+                "CodeGraph track {} returned invalid timing sample {} for query {:?}; expected finite nonnegative milliseconds",
+                track.name,
+                index + 1,
+                query.id
+            ));
+        }
         let summaries = query
             .results
             .iter()
