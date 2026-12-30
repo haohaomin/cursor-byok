@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginResourceAction, type PluginResourceDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings, type TokenPricingSnapshot } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 import { applyAutomation, automationKey, type AutomationTarget } from "./pluginAutomation";
+import { reconcileModelTestScopes, type OrdinaryModelTestScope } from "./modelTestAuthority";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
   input_per_million: 5.0,
@@ -27,6 +28,7 @@ export type BatchActionTarget = {
 
 export type AppSnapshot = {
   models: Model[];
+  modelTestScopes: ReadonlyMap<string, OrdinaryModelTestScope>;
   modelChannels: ModelChannelCatalog;
   aliases: Alias[];
   aliasSettings: AliasSettings | null;
@@ -65,6 +67,7 @@ const savedTheme = (): ThemeId => {
 
 let snapshot: AppSnapshot = {
   models: [],
+  modelTestScopes: new Map(),
   modelChannels: { channels: [], selection: { mode: "all" } },
   aliases: [],
   aliasSettings: null,
@@ -137,6 +140,12 @@ export function pluginListStatus(read: PluginListRead): PluginListRead["status"]
 const listeners = new Set<() => void>();
 
 function update(patch: Partial<AppSnapshot>) {
+  if (patch.models) {
+    patch = {
+      ...patch,
+      modelTestScopes: reconcileModelTestScopes(snapshot.modelTestScopes, patch.models),
+    };
+  }
   snapshot = { ...snapshot, ...patch };
   listeners.forEach((listener) => listener());
 }
@@ -528,14 +537,16 @@ export const appStore = {
       return { error };
     } finally { update({ cursorBusy: false }); }
   },
-  async createModels(models: ModelInput[], channelId?: string) {
+  async createModels(models: ModelInput[], channelId?: string, onFailure?: (error: string) => void) {
     update({ cursorBusy: true, error: null });
     try {
       const created = await (channelId ? api.createChannelModels(channelId, models) : api.createModels(models));
       await appStore.refresh();
       return created;
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      const error = cause instanceof Error ? cause.message : String(cause);
+      update({ error });
+      onFailure?.(error);
       return null;
     } finally { update({ cursorBusy: false }); }
   },
@@ -547,7 +558,7 @@ export const appStore = {
       return result;
     } finally { update({ cursorBusy: false }); }
   },
-  async updateCursorModel(hash: string, model: ModelInput) {
+  async updateCursorModel(hash: string, model: ModelInput, onFailure?: (error: string) => void) {
     update({ cursorBusy: true, error: null });
     try {
       const updated = await api.updateModel(hash, model);
@@ -555,7 +566,9 @@ export const appStore = {
       await appStore.refresh();
       return updated;
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      const error = cause instanceof Error ? cause.message : String(cause);
+      update({ error });
+      onFailure?.(error);
       return null;
     } finally { update({ cursorBusy: false }); }
   },
@@ -577,7 +590,11 @@ export const appStore = {
     }
     update({ models: reordered, cursorBusy: true, error: null });
     try {
-      update({ models: await api.reorderModels(modelHashes) });
+      const confirmed = await api.reorderModels(modelHashes);
+      // A successful reorder is an authoritative catalog mutation, just
+      // like a confirmed model save. Older global reads cannot undo it.
+      modelCatalogRevision += 1;
+      update({ models: confirmed });
       return true;
     } catch (cause) {
       update({

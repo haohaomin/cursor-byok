@@ -8,6 +8,7 @@ import { useChannelControls } from "./channels/useChannelControls";
 import { useChannelSections } from "./channels/useChannelSections";
 import { CursorModelEditor, emptyCursorModelDraft, type CursorModelDraft } from "./CursorModelEditor";
 import { discoveryHeadersKey } from "./cursorDiscoveryHeaders";
+import { rebaseModelOwnedDraft, projectModelOwnedReceipt } from "./modelOwnedDraftRebase";
 import { isPositiveSafeTokenLimit, parseCursorTokenLimit } from "./cursorTokenLimitDrafts";
 import { CursorModelTestResult, isModelTestCancellationState, type CursorModelTestState, type ModelTestCancellationStatus } from "./CursorModelTestResult";
 import { CursorRemoteGuide } from "./CursorRemoteGuide";
@@ -27,8 +28,23 @@ import { addIcon } from "../../shared/ui/icons";
 import { useMessage } from "../../shared/ui/message";
 import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
+import type { OrdinaryModelTestScope } from "../../shared/store/modelTestAuthority";
 
 const SINGLE_CANCEL_SETTLE_MS = 12_000;
+const EMPTY_DISCOVERY_OPTIONS: string[] = [];
+
+// The server resolves a channel discovery against its current connection.
+// Keep this private identity in memory; it includes credentials, never output.
+function channelDiscoveryKey(channel: ModelChannel): string {
+  return JSON.stringify([
+    channel.id, channel.created_at_ms, channel.type, channel.base_url, channel.api_key,
+    channel.custom_headers_enabled, discoveryHeadersKey(JSON.stringify(channel.custom_headers)),
+  ]);
+}
+function currentDiscoveryChannel(opened: ModelChannel, channels: ModelChannel[]): ModelChannel | undefined {
+  return channels.find(channel => channel.id === opened.id &&
+    channel.created_at_ms === opened.created_at_ms && channel.type === opened.type);
+}
 type SingleTestCancellation = {
   status: ModelTestCancellationStatus;
   controller: AbortController;
@@ -40,8 +56,10 @@ type ActiveModelTest = {
   controller: AbortController;
   cancelling: boolean;
   batch: boolean;
+  scope?: OrdinaryModelTestScope;
   singleCancellation?: SingleTestCancellation;
 };
+type ScopedModelTestResult = { state: CursorModelTestState; scope?: OrdinaryModelTestScope };
 type TestModelIdentity = Pick<Model, "model_hash" | "display_name">;
 type BatchTestOutcome = "success" | "failure" | "cancelled";
 type SingleTestOutcome = BatchTestOutcome | "cancel_requested" | "not_started";
@@ -53,18 +71,40 @@ function isModelEditorFocusVisible(button: HTMLButtonElement | null | undefined)
     button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
 }
 
+function matchesModelDeleteReview(review: Model, catalogue: readonly Model[]): boolean {
+  return catalogue.some(model => model.model_hash === review.model_hash &&
+    model.created_at_ms === review.created_at_ms && model.type === review.type);
+}
+
 export function CursorSettingsPage() {
-  const { models, cursorHarness, cursorBusy, plugins, modelChannels } = useAppStore();
+  const { models, modelTestScopes, cursorHarness, cursorBusy, plugins, modelChannels } = useAppStore();
   const channelControls = useChannelControls();
   const [draftChannel, setDraftChannel] = useState<ModelChannel | undefined>();
   const navigate = useNavigate();
   const message = useMessage();
   const [draft, setDraft] = useState<CursorModelDraft | null>(null);
+  const currentDraft = useRef<CursorModelDraft | null>(null);
+  const editAuthority = useRef<Model | null>(null);
+  const ownedSavePending = useRef(false);
+  const setEditorDraft = (next: CursorModelDraft | null) => {
+    currentDraft.current = next;
+    setDraft(next);
+  };
   const draftRevision = useRef(0);
   const [editing, setEditing] = useState<Model | null>(null);
-  const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const [catalogue, setCatalogue] = useState<{ options: string[]; owner: string | null }>({ options: [], owner: null });
+  const scopedAdd = Boolean(draft && draftChannel && !editing);
+  const acceptedChannel = scopedAdd && draftChannel
+    ? currentDiscoveryChannel(draftChannel, modelChannels.channels) : undefined;
+  const acceptedKey = acceptedChannel ? channelDiscoveryKey(acceptedChannel) : null;
+  // Immediately retire obsolete options in the render that accepts a new
+  // connection, including a cached route whose effects were disconnected.
+  // Preserve array identity for the editor's same-source deferred focus path.
+  const modelOptions = scopedAdd && (acceptedKey === null || catalogue.owner !== acceptedKey)
+    ? EMPTY_DISCOVERY_OPTIONS : catalogue.options;
   const [discovering, setDiscovering] = useState(false);
   const discovery = useRef<AbortController | null>(null);
+  const discoveryOwner = useRef<string | null>(null);
   useEffect(() => () => discovery.current?.abort(), []);
   const [batchAdding, setBatchAdding] = useState(false);
   const { active: caPageActive } = useKeepAliveContext();
@@ -74,6 +114,7 @@ export function CursorSettingsPage() {
   const [caCopyStatus, setCaCopyStatus] = useState<"pending" | "copied" | "manual">("pending");
   const [waitingForCaRefresh, setWaitingForCaRefresh] = useState(false);
   const [deleting, setDeleting] = useState<Model | null>(null);
+  const deleteReviewCurrent = deleting === null || matchesModelDeleteReview(deleting, models);
   const [confirmDisableTakeover, setConfirmDisableTakeover] = useState(false);
   const [remoteGuideOpen, setRemoteGuideOpen] = useState(false);
   const moreMenuButton = useRef<HTMLButtonElement>(null);
@@ -90,13 +131,15 @@ export function CursorSettingsPage() {
       : null;
   };
   const [testingModelHashes, setTestingModelHashes] = useState<Set<string>>(() => new Set());
-  const [modelTestResults, setModelTestResults] = useState<Map<string, CursorModelTestState>>(() => new Map());
+  const [modelTestResults, setModelTestResults] = useState<Map<string, ScopedModelTestResult>>(() => new Map());
   const [savingAndTesting, setSavingAndTesting] = useState(false);
   const [batchTesting, setBatchTesting] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const activeModelTests = useRef(new Map<string, ActiveModelTest>());
   const addModelButton = useRef<HTMLButtonElement>(null);
   const modelEditorFocus = useRef<{ opener: HTMLButtonElement | null; originalHash?: string; savedHash?: string } | null>(null);
+  const [modelSaveError, setModelSaveError] = useState<string | null>(null);
+  const modelSaveAttempt = useRef(0);
   const backupInput = useRef<HTMLInputElement>(null);
   const caReady = cursorHarness?.ca === "ready";
   const degraded = cursorHarness?.integration === "degraded";
@@ -108,6 +151,12 @@ export function CursorSettingsPage() {
     ...models.map((model) => ({ model_hash: model.model_hash, display_name: model.display_name })),
     ...pluginModels.map((model) => ({ model_hash: model.id, display_name: model.displayName })),
   ];
+  useLayoutEffect(() => {
+    if (!deleting || deleteReviewCurrent) return;
+    // Retire only the reviewed generation, not a later explicit opener.
+    // The render already hides stale review controls, including on reentry.
+    setDeleting(current => current === deleting ? null : current);
+  }, [deleting, deleteReviewCurrent]);
   useLayoutEffect(() => {
     caVisit.current.active = caPageActive;
     if (!caPageActive) {
@@ -137,6 +186,8 @@ export function CursorSettingsPage() {
     }
   };
   const rememberModelEditorOpener = (originalHash?: string) => {
+    modelSaveAttempt.current++;
+    setModelSaveError(null);
     const active = document.activeElement;
     modelEditorFocus.current = { opener: active instanceof HTMLButtonElement ? active : null, originalHash };
   };
@@ -154,8 +205,35 @@ export function CursorSettingsPage() {
     }
     return isModelEditorFocusVisible(addModelButton.current) ? addModelButton.current : null;
   };
+  useLayoutEffect(() => {
+    if (!scopedAdd || !draftChannel) return;
+    if (acceptedKey === channelDiscoveryKey(draftChannel)) return;
+    // An old result must not keep an outdated set of selectable model IDs.
+    // A newer request (if any) already owns the accepted source.
+    if (discovery.current && discoveryOwner.current !== acceptedKey) {
+      discovery.current.abort();
+      discovery.current = null;
+      discoveryOwner.current = null;
+      setDiscovering(false);
+    }
+    setCatalogue(current => current.owner === acceptedKey ? current : { options: [], owner: null });
+    if (!acceptedChannel) return;
+    setDraftChannel(acceptedChannel);
+    // Only connection fields managed by the channel, not model-specific
+    // names, notes, limits, or other local unsent editor values.
+    setDraft(current => current && ({
+      ...current, manualBatchIds: undefined,
+      model: { ...current.model, type: acceptedChannel.type, base_url: acceptedChannel.base_url,
+        use_full_url: acceptedChannel.use_full_url, api_key: acceptedChannel.api_key,
+        openai_endpoint: acceptedChannel.openai_endpoint, custom_headers_enabled: acceptedChannel.custom_headers_enabled,
+        custom_headers: { ...acceptedChannel.custom_headers }, group_name: acceptedChannel.name },
+      customHeadersText: JSON.stringify(acceptedChannel.custom_headers, null, 2),
+    }));
+  }, [scopedAdd, draftChannel, acceptedChannel, acceptedKey]);
+
   const openNew = (channel?: ModelChannel) => {
     rememberModelEditorOpener();
+    editAuthority.current = null;
     setDraftChannel(channel);
     const next = emptyCursorModelDraft();
     next.model.sort_order = models.length + 1;
@@ -166,15 +244,16 @@ export function CursorSettingsPage() {
       next.customHeadersText = JSON.stringify(channel.custom_headers, null, 2);
     }
     setEditing(null);
-    setModelOptions([]);
-    setDraft(next);
+    setCatalogue({ options: [], owner: null });
+    setEditorDraft(next);
   };
   const openEdit = (model: Model) => {
     rememberModelEditorOpener(model.model_hash);
+    editAuthority.current = model;
     setDraftChannel(modelChannels.channels.find((c) => c.model_hashes.includes(model.model_hash)));
     setEditing(model);
-    setModelOptions([model.model_id]);
-    setDraft({
+    setCatalogue({ options: [model.model_id], owner: null });
+    setEditorDraft({
       providerId: `builtin/${model.type}`,
       model: modelInput(model),
       tokenLimitEdits: {},
@@ -194,18 +273,53 @@ export function CursorSettingsPage() {
         && discoveryHeadersKey(draft.customHeadersText) !== discoveryHeadersKey(next.customHeadersText))) {
       discovery.current?.abort();
       discovery.current = null;
+      discoveryOwner.current = null;
       setDiscovering(false);
-      setModelOptions([]);
+      setCatalogue({ options: [], owner: null });
       if (next) next = { ...next, manualBatchIds: undefined };
     }
-    setDraft(next);
+    if (!next) editAuthority.current = null;
+    setEditorDraft(next);
   };
+  const sameEditedModel = (opened: Model, catalogue: Model[]) => catalogue.find(model =>
+    model.model_hash === opened.model_hash && model.created_at_ms === opened.created_at_ms && model.type === opened.type);
+  const reconcileOwnedFields = (latest: Model, current: CursorModelDraft) => {
+    const base = editAuthority.current;
+    if (!base || base.model_hash !== latest.model_hash || base.created_at_ms !== latest.created_at_ms || base.type !== latest.type) return current;
+    const rebased = rebaseModelOwnedDraft(base, current, latest);
+    editAuthority.current = latest;
+    if (rebased !== current) setEditorDraft(rebased);
+    return rebased;
+  };
+  useLayoutEffect(() => {
+    const current = currentDraft.current;
+    // The measured workflow is an ordinary standalone OpenAI model editor.
+    // Do not rebase channel-managed connection fields or protocol changes.
+    if (!editing || draftChannel || !current || editing.type !== "openai" ||
+        current.model.type !== editing.type || cursorBusy || savingAndTesting || ownedSavePending.current) return;
+    const latest = sameEditedModel(editing, models);
+    if (latest) reconcileOwnedFields(latest, current);
+  }, [editing, draftChannel, models, cursorBusy, savingAndTesting]);
+
   const discover = async (): Promise<boolean> => {
     if (!draft) return false;
+    const session = modelEditorFocus.current;
+    const ownedChannel = scopedAdd ? draftChannel : undefined;
+    const latestSource = ownedChannel
+      ? currentDiscoveryChannel(ownedChannel, appStore.getSnapshot().modelChannels.channels) : undefined;
+    const owner = latestSource ? channelDiscoveryKey(latestSource) : null;
+    if (ownedChannel && (owner === null || owner !== acceptedKey)) return false;
     const controller = new AbortController();
     discovery.current?.abort();
     discovery.current = controller;
+    discoveryOwner.current = owner;
     const { signal } = controller;
+    const stillCurrent = () => {
+      if (signal.aborted || discovery.current !== controller || modelEditorFocus.current !== session) return false;
+      if (!ownedChannel) return true;
+      const current = currentDiscoveryChannel(ownedChannel, appStore.getSnapshot().modelChannels.channels);
+      return current !== undefined && channelDiscoveryKey(current) === owner;
+    };
     setDiscovering(true);
     try {
       const result = draftChannel ? await api.discoverChannel(draftChannel.id, signal) : await api.discoverModels({
@@ -215,15 +329,16 @@ export function CursorSettingsPage() {
         custom_headers_enabled: draft.model.custom_headers_enabled,
         custom_headers: draft.model.custom_headers_enabled ? parseHeaders(draft.customHeadersText) : {},
       }, signal);
-      if (signal.aborted) return false;
-      setModelOptions([...new Set(result.models)]);
+      if (!stillCurrent()) return false;
+      setCatalogue({ options: [...new Set(result.models)], owner });
       return true;
     } catch (cause) {
-      if (!signal.aborted) message(errorText(cause));
+      if (stillCurrent()) message(errorText(cause));
       return false;
     } finally {
       if (discovery.current === controller) {
         discovery.current = null;
+        discoveryOwner.current = null;
         setDiscovering(false);
       }
     }
@@ -231,11 +346,51 @@ export function CursorSettingsPage() {
   const persist = async (): Promise<Model | null> => {
     if (!draft) return null;
     const session = modelEditorFocus.current;
-    const input = draftInput(draft);
-    const saved = editing ? await appStore.updateCursorModel(editing.model_hash, input)
-      : (await appStore.createModels([input], draftChannel?.id))?.[0] ?? null;
-    if (saved && session?.originalHash && modelEditorFocus.current === session) session.savedHash = saved.model_hash;
-    return saved;
+    const attempt = ++modelSaveAttempt.current;
+    setModelSaveError(null);
+    // A failed receipt belongs to this attempt, not the global store error,
+    // which can be replaced by unrelated refreshes while the modal is hidden.
+    const reportFailure = (error: string) => {
+      if (modelEditorFocus.current === session && modelSaveAttempt.current === attempt) {
+        setModelSaveError(error || t("保存失败"));
+      }
+    };
+    let ordinary = false;
+    try {
+      const standaloneEditing = Boolean(editing && !draftChannel && editing.type === "openai");
+      let submitted = standaloneEditing ? currentDraft.current ?? draft : draft;
+      ordinary = Boolean(standaloneEditing && editing?.type === submitted.model.type);
+      if (ordinary && editing) {
+        const latest = sameEditedModel(editing, appStore.getSnapshot().models);
+        if (!latest) throw new Error(t("模型配置已发生变化，请刷新后重试"));
+        submitted = reconcileOwnedFields(latest, submitted);
+      }
+      const input = draftInput(submitted);
+      if (ordinary) ownedSavePending.current = true;
+      const saved = editing ? await appStore.updateCursorModel(editing.model_hash, input, reportFailure)
+        : (await appStore.createModels([input], draftChannel?.id, reportFailure))?.[0] ?? null;
+      if (saved && modelEditorFocus.current === session) {
+        if (session?.originalHash) session.savedHash = saved.model_hash;
+        const current = currentDraft.current;
+        // A successful receipt becomes the next baseline, including a re-key.
+        // Retain user edits accepted during the request, but do not carry an
+        // old, untouched group into the next Save.
+        if (ordinary && current) {
+          const rebased = projectModelOwnedReceipt(submitted, current, saved);
+          if (rebased !== current) setEditorDraft(rebased);
+        }
+        editAuthority.current = saved;
+      }
+      return saved;
+    } catch (cause) {
+      reportFailure(errorText(cause));
+      throw cause;
+    } finally {
+      // The store may publish the receipt before its Promise returns.
+      // Keep ordinary catalog rebasing paused until receipt projection has
+      // compared actual later edits to the submitted groups.
+      if (ordinary) ownedSavePending.current = false;
+    }
   };
   const batchAddModels = async (drafts: CursorModelDraft[]): Promise<boolean> => {
     if (!draft || drafts.length === 0) return false;
@@ -292,7 +447,7 @@ export function CursorSettingsPage() {
     const current = () => activeModelTests.current.get(modelHash) === active && active.singleCancellation === attempt;
     const publish = (status: ModelTestCancellationStatus) => {
       attempt.status = status;
-      setModelTestResults((results) => new Map(results).set(modelHash, { status }));
+      setModelTestResults((results) => new Map(results).set(modelHash, { scope: active.scope, state: { status } }));
     };
     publish("cancel_pending");
     attempt.timer = window.setTimeout(() => {
@@ -343,10 +498,20 @@ export function CursorSettingsPage() {
       await cancelModelTest(model.model_hash);
       return notify ? "not_started" : "cancelled";
     }
-    const active: ActiveModelTest = { testId: crypto.randomUUID(), controller: new AbortController(), cancelling: false, batch: !notify };
+    const active: ActiveModelTest = {
+      testId: crypto.randomUUID(), controller: new AbortController(), cancelling: false, batch: !notify,
+      scope: appStore.getSnapshot().modelTestScopes.get(model.model_hash),
+    };
     activeModelTests.current.set(model.model_hash, active);
+    const scopeCurrent = () => activeModelTests.current.get(model.model_hash) === active
+      && (!active.scope || appStore.getSnapshot().modelTestScopes.get(model.model_hash) === active.scope);
+    const publishTerminal = (state: CursorModelTestState) => {
+      if (!scopeCurrent()) return false;
+      setModelTestResults((current) => new Map(current).set(model.model_hash, { scope: active.scope, state }));
+      return true;
+    };
     setModelTestResults((current) => {
-      if (!isModelTestCancellationState(current.get(model.model_hash))) return current;
+      if (!isModelTestCancellationState(current.get(model.model_hash)?.state)) return current;
       const next = new Map(current);
       next.delete(model.model_hash);
       return next;
@@ -354,23 +519,23 @@ export function CursorSettingsPage() {
     setTestingModelHashes((current) => new Set(current).add(model.model_hash));
     try {
       const result = await api.testModel(model.model_hash, active.testId, active.controller.signal);
-      setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "success", result }));
-      if (notify) message(t("模型 {model} 连通性测试成功（{duration} ms）", { model: model.display_name, duration: result.duration_ms }));
+      const published = publishTerminal({ status: "success", result });
+      if (published && notify) message(t("模型 {model} 连通性测试成功（{duration} ms）", { model: model.display_name, duration: result.duration_ms }));
       return "success";
     } catch (cause) {
       if (active.singleCancellation) {
         if (cause instanceof ApiRequestError && cause.status === 409 && cause.code === "aborted") {
-          setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "cancelled" }));
+          publishTerminal({ status: "cancelled" });
           return "cancelled";
         }
         if (active.singleCancellation.stoppedWaiting && !(cause instanceof ApiRequestError)) return "cancel_requested";
       } else if (active.cancelling || active.controller.signal.aborted) {
-        setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "cancelled" }));
+        publishTerminal({ status: "cancelled" });
         return "cancelled";
       }
       const error = errorText(cause);
-      setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "error", error }));
-      if (notify) message(t("连通性测试失败：{error}", { error }), { duration: 5000 });
+      const published = publishTerminal({ status: "error", error });
+      if (published && notify) message(t("连通性测试失败：{error}", { error }), { duration: 5000 });
       return "failure";
     } finally {
       if (activeModelTests.current.get(model.model_hash) === active) {
@@ -478,13 +643,21 @@ export function CursorSettingsPage() {
     }
   };
 
+  const visibleModelTestResults = new Map<string, CursorModelTestState>();
+  for (const [hash, entry] of modelTestResults) {
+    if (!entry.scope || modelTestScopes.get(hash) === entry.scope
+      || (testingModelHashes.has(hash) && isModelTestCancellationState(entry.state))) {
+      visibleModelTestResults.set(hash, entry.state);
+    }
+  }
+
   const modelHashes = new Set(models.map((model) => model.model_hash));
   const channelSections = useChannelSections({
     models, catalog: modelChannels, pluginModels, disabled: cursorBusy || backupBusy,
-    testing: testingModelHashes, results: modelTestResults, measurements: channelControls.measurements,
+    testing: testingModelHashes, results: visibleModelTestResults, measurements: channelControls.measurements,
     onAdd: openNew, onEditChannel: channelControls.edit, onDeleteChannel: channelControls.remove,
     onReasoning: channelControls.reasoning, onMeasure: (channel) => void channelControls.measure(channel),
-    onReorderChannels: channelControls.reorder, onReorderModels: (hashes) => void reorderModels(hashes),
+    onReorderChannels: channelControls.reorder, onReorderModels: reorderModels,
     onEdit: openEdit, onDuplicate: (model) => void duplicateModel(model), onDelete: setDeleting, onMove: channelControls.move,
     onTest: (model) => void testModel(model), onTestPlugin: (model) => void testModel({ model_hash: model.id, display_name: model.displayName }),
     onPluginSettings: () => navigate("/plugins"),
@@ -509,10 +682,24 @@ export function CursorSettingsPage() {
     </div>
   </CursorCaGate></CursorCaProvider>;
 
-  const editorTestState = editing ? modelTestResults.get(editing.model_hash) : undefined;
+  const editorTestState = editing ? visibleModelTestResults.get(editing.model_hash) : undefined;
   const editorTesting = Boolean(editing && testingModelHashes.has(editing.model_hash));
   const editorCancelling = editorTesting && (editorTestState?.status === "cancel_pending" || editorTestState?.status === "cancel_requested");
+  const confirmModelDeletion = () => {
+    const review = deleting;
+    if (!review) return;
+    // An accepted directory change can arrive before React updates the dialog.
+    if (!matchesModelDeleteReview(review, appStore.getSnapshot().models)) {
+      setDeleting(current => current === review ? null : current);
+      message(t("模型配置已发生变化，请刷新后重试"));
+      return;
+    }
+    void appStore.deleteModel(review.model_hash);
+    setDeleting(current => current === review ? null : current);
+  };
   const closeModelEditor = () => {
+    modelSaveAttempt.current++;
+    setModelSaveError(null);
     // Closing has always asked to cancel an active test, but must not retry an
     // already attempted cancellation implicitly.
     if (editing) {
@@ -527,7 +714,7 @@ export function CursorSettingsPage() {
     <PageActions position="left">
       <div className={styles.takeoverActions}>
         <span className={styles.takeoverStatus} title={degraded ? t("如需重新接管，请完全退出 Cursor，关闭接管后再开启。") : takeoverStatus}>{takeoverStatus}</span>
-        <TooltipTrigger label={takeoverLabel}>
+        <TooltipTrigger label={takeoverLabel} liveLabel>
           <Switch
             checked={takeoverEnabled}
             disabled={cursorBusy || backupBusy || (!takeoverEnabled && !caReady)}
@@ -584,9 +771,14 @@ export function CursorSettingsPage() {
     >
       <p>{t("请先保存工作并完全退出 Cursor。关闭接管后，BYOK 会恢复原代理设置和接管前的账号状态，保留你后来修改的设置、登录的账号或退出登录的选择。随后可重新打开 Cursor。")}</p>
     </DestructiveConfirm>
-    <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={closeModelEditor} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding || editorCancelling} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
+    <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (modelSaveError || editorTesting || editorTestState) ? <>
+      {modelSaveError && <div className={styles.saveError} role="alert" tabIndex={0}>
+        <strong>{t("保存失败")}</strong>{modelSaveError === t("保存失败") ? null : <div>{modelSaveError}</div>}
+      </div>}
+      {(editorTesting || editorTestState) && <CursorModelTestResult state={editorTestState} testing={editorTesting} />}
+    </> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={closeModelEditor} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding || editorCancelling} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
-        <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
+        <CursorModelEditor channelName={acceptedChannel?.name ?? draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
       </>}
     </Modal>
     <ConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => { setCaCommand(null); setCaCopyStatus("pending"); }} onConfirm={openCaTerminal}>
@@ -598,7 +790,7 @@ export function CursorSettingsPage() {
         <pre className={styles.command}>{caCommand}</pre>
       </div>
     </ConfirmDialog>
-    <DestructiveConfirm open={deleting !== null} title={t("删除模型")} cancelLabel={t("取消")} confirmLabel={t("删除")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void appStore.deleteModel(deleting.model_hash); setDeleting(null); }}><p>{t("确定删除这个模型吗？")}</p></DestructiveConfirm>
+    <DestructiveConfirm open={deleting !== null && deleteReviewCurrent} title={t("删除模型")} cancelLabel={t("取消")} confirmLabel={t("删除")} onCancel={() => setDeleting(null)} onConfirm={confirmModelDeletion}><p>{t("确定删除这个模型吗？")}</p></DestructiveConfirm>
   </>;
 }
 

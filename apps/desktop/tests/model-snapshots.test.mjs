@@ -17,6 +17,7 @@ async function withFixture(run) {
     });
     const { api } = await server.ssrLoadModule("/src/shared/api.ts");
     const { appStore } = await server.ssrLoadModule("/src/shared/store/appStore.ts");
+    const modelTestAuthority = await server.ssrLoadModule("/src/shared/store/modelTestAuthority.ts");
     const overview = { ...appStore.getSnapshot().overview, metrics: { ...appStore.getSnapshot().overview.metrics, llm_calls: 17 } };
     const oldModel = { model_hash: "fixture-before", display_name: "Before", sort_order: 1 };
     const other = { model_hash: "fixture-other", display_name: "Unrelated", sort_order: 2 };
@@ -49,7 +50,7 @@ async function withFixture(run) {
       plugins: async () => [],
     });
     await appStore.refresh();
-    await run({ api, appStore, overview, oldModel, other, catalog, alias, metrics, rates });
+    await run({ api, appStore, overview, oldModel, other, catalog, alias, metrics, rates, modelTestAuthority });
   } finally {
     globalThis.window = originalWindow;
     await server?.close();
@@ -210,3 +211,117 @@ for (const action of ["disable", "enable", "initialize"]) {
       assert.deepEqual(appStore.getSnapshot().cursorHarness, before);
     }));
 }
+
+function scopeModel(model, changes = {}) {
+  return { ...model, type: "openai", created_at_ms: 100, updated_at_ms: 100,
+    max_completion_tokens: 32, anthropic_max_tokens: null, ...changes };
+}
+
+test("ordinary model test scopes track configured effective cap, not cosmetic changes", () =>
+  withFixture(async ({ oldModel, other, modelTestAuthority }) => {
+    const { configuredModelTestMax: cap, reconcileModelTestScopes: reconcile } = modelTestAuthority;
+    const a = scopeModel(oldModel), b = scopeModel(other, { max_completion_tokens: 128 });
+    const first = reconcile(new Map(), [a, b]);
+    const aScope = first.get(a.model_hash), bScope = first.get(b.model_hash);
+    assert.equal(aScope.maxOutputTokens, 32);
+    assert.deepEqual(Object.keys(aScope).sort(), ["createdAtMs", "maxOutputTokens", "type"]);
+    const cosmetic = { ...a, tooltip_data: "Metadata", group_name: "Group", sort_order: 9,
+      updated_at_ms: 200, anthropic_max_tokens: 9 };
+    assert.equal(reconcile(first, [b, cosmetic]), first);
+    const changed = { ...a, max_completion_tokens: 1024 };
+    const second = reconcile(first, [changed, b]);
+    assert.notEqual(second.get(a.model_hash), aScope);
+    assert.equal(second.get(b.model_hash), bScope);
+    assert.equal(first.get(a.model_hash), aScope);
+    assert.equal(a.max_completion_tokens, 32);
+    const reversed = reconcile(second, [a, b]);
+    assert.notEqual(reversed.get(a.model_hash), aScope);
+    const removed = reconcile(reversed, [b]);
+    assert.equal(removed.has(a.model_hash), false);
+    assert.notEqual(reconcile(removed, [a, b]).get(a.model_hash), reversed.get(a.model_hash));
+    assert.notEqual(reconcile(first, [{ ...a, created_at_ms: 300 }, b]).get(a.model_hash), aScope);
+    assert.notEqual(reconcile(first, [{ ...a, type: "anthropic" }, b]).get(a.model_hash), aScope);
+
+    const fallback = { ...a, max_completion_tokens: null };
+    const defaultScopes = reconcile(new Map(), [fallback]);
+    assert.equal(cap(fallback), 65_536);
+    assert.equal(reconcile(defaultScopes, [{ ...fallback, max_completion_tokens: 65_536 }]), defaultScopes);
+    const anthropic = { ...a, type: "anthropic", max_completion_tokens: 32 };
+    const anthropicScopes = reconcile(new Map(), [anthropic]);
+    assert.equal(cap(anthropic), 32);
+    assert.equal(reconcile(anthropicScopes, [{ ...anthropic, anthropic_max_tokens: 32 }]), anthropicScopes);
+    assert.equal(cap({ ...anthropic, anthropic_max_tokens: 128 }), 128);
+    assert.notEqual(reconcile(anthropicScopes, [{ ...anthropic, anthropic_max_tokens: 128 }]), anthropicScopes);
+  }));
+
+test("accepted model test scopes ignore failed and superseded catalogue reads", () =>
+  withFixture(async ({ api, appStore, oldModel, other }) => {
+    const a = scopeModel(oldModel), b = scopeModel(other, { max_completion_tokens: 128 });
+    const changed = { ...a, max_completion_tokens: 1024, updated_at_ms: 200 };
+    const scopes = () => appStore.getSnapshot().modelTestScopes;
+    api.models = async () => [a, b];
+    await appStore.refresh();
+    const original = scopes(), originalA = original.get(a.model_hash), originalB = original.get(b.model_hash);
+    let releaseOld;
+    api.models = () => new Promise(resolve => { releaseOld = () => resolve([changed, b]); });
+    const pending = appStore.refresh();
+    try {
+      const metadata = { ...a, tooltip_data: "Metadata", updated_at_ms: 300 };
+      api.models = async () => [metadata, b];
+      await appStore.refresh();
+      assert.deepEqual(appStore.getSnapshot().models, [metadata, b]);
+      assert.equal(scopes(), original);
+      releaseOld();
+      await pending;
+      assert.deepEqual(appStore.getSnapshot().models, [metadata, b]);
+      assert.equal(scopes(), original);
+
+      api.models = async () => { throw new Error("Fixture directory unavailable"); };
+      await appStore.refresh();
+      assert.deepEqual(appStore.getSnapshot().models, [metadata, b]);
+      assert.equal(scopes(), original);
+
+      api.models = async () => [changed, b];
+      await appStore.refresh();
+      const changedA = scopes().get(a.model_hash);
+      assert.notEqual(changedA, originalA);
+      assert.equal(changedA.maxOutputTokens, 1024);
+      assert.equal(scopes().get(b.model_hash), originalB);
+      // Both accepted publications happen without a mounted model page.
+      api.models = async () => [a, b];
+      await appStore.refresh();
+      const newA = scopes().get(a.model_hash);
+      assert.notEqual(newA, originalA);
+      assert.notEqual(newA, changedA);
+      api.models = async () => [b];
+      await appStore.refresh();
+      assert.equal(scopes().has(a.model_hash), false);
+      api.models = async () => [a, b];
+      await appStore.refresh();
+      assert.notEqual(scopes().get(a.model_hash), newA);
+      assert.equal(scopes().get(b.model_hash), originalB);
+    } finally {
+      releaseOld?.();
+      await pending;
+    }
+  }));
+
+test("a model test scope follows its successful same-ID save receipt even when reread fails", () =>
+  withFixture(async ({ api, appStore, oldModel, other }) => {
+    const a = scopeModel(oldModel), b = scopeModel(other, { max_completion_tokens: 128 });
+    api.models = async () => [a, b];
+    await appStore.refresh();
+    const scopes = () => appStore.getSnapshot().modelTestScopes;
+    const first = scopes();
+    const saved = { ...a, max_completion_tokens: 1024, updated_at_ms: 200 };
+    api.updateModel = async () => { throw new Error("Fixture save refused"); };
+    assert.equal(await appStore.updateCursorModel(a.model_hash, {}), null);
+    assert.equal(scopes(), first);
+    api.updateModel = async () => saved;
+    api.overview = async () => { throw new Error("Fixture statistics unavailable"); };
+    assert.deepEqual(await appStore.updateCursorModel(a.model_hash, {}), saved);
+    assert.deepEqual(appStore.getSnapshot().models, [saved, b]);
+    assert.equal(scopes().get(a.model_hash).maxOutputTokens, 1024);
+    assert.notEqual(scopes().get(a.model_hash), first.get(a.model_hash));
+    assert.equal(scopes().get(b.model_hash), first.get(b.model_hash));
+  }));

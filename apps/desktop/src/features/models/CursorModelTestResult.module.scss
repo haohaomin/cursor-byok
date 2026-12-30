@@ -67,7 +67,7 @@
   background: transparent;
   border: 0;
   font: inherit;
-  cursor: help;
+  cursor: pointer;
   white-space: nowrap;
 }
 
@@ -75,4 +75,22 @@
 .details:focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: 2px;
+}
+
+.detailBody {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  max-height: min(55vh, 420px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  font-size: type.$font-size-xs;
+
+  &:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
+  }
 }

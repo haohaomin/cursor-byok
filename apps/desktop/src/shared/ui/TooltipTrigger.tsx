@@ -1,4 +1,4 @@
-import { cloneElement, useCallback, useEffect, useId, useRef, useState, type FocusEventHandler, type MouseEventHandler, type PointerEventHandler, type ReactElement } from "react";
+import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEventHandler, type MouseEventHandler, type PointerEventHandler, type ReactElement } from "react";
 import { useTooltip, type TooltipAnchor } from "./Tooltip";
 import { useLayoutEffectOnActive } from "keepalive-for-react";
 
@@ -16,8 +16,8 @@ type TriggerProps = {
   onBlur?: FocusEventHandler<HTMLElement>;
 };
 
-export function TooltipTrigger({ label, children, shouldShow }: { label: string; children: ReactElement<TriggerProps>; shouldShow?: () => boolean }) {
-  const { show: showTooltip, hide: hideTooltip, release: releaseTooltip } = useTooltip();
+export function TooltipTrigger({ label, children, shouldShow, liveLabel = false }: { label: string; children: ReactElement<TriggerProps>; shouldShow?: () => boolean; liveLabel?: boolean }) {
+  const { show: showTooltip, hide: hideTooltip, release: releaseTooltip, updateContent: updateTooltipContent } = useTooltip();
   const [anchor, setAnchor] = useState<TooltipAnchor | null>(null);
   const ownedAnchor = useRef<TooltipAnchor | null>(null);
   const tooltipId = useId();
@@ -37,6 +37,13 @@ export function TooltipTrigger({ label, children, shouldShow }: { label: string;
       releaseTooltip(leaving);
     }
   }, [releaseTooltip]);
+  useLayoutEffect(() => {
+    // Keep the visible exact owner current even during pointer-leave grace
+    // or a hover over its portal. A true retirement clears ownedAnchor, and
+    // the provider guard never recreates a released or different owner.
+    const current = ownedAnchor.current;
+    if (liveLabel && current) updateTooltipContent(current, label);
+  }, [label, liveLabel, updateTooltipContent]);
 
   const hide = () => {
     setAnchor(null);

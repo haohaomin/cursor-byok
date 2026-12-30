@@ -81,7 +81,8 @@ async page => {
   await edit(originalName);
   await name.fill("Synthetic retry succeeded");
   await save.click();
-  await page.getByText("Synthetic model save temporarily unavailable", { exact: true }).waitFor();
+  await page.getByRole("status").getByText("Synthetic model save temporarily unavailable", { exact: true }).waitFor();
+  await modal.getByRole("alert").getByText("Synthetic model save temporarily unavailable", { exact: true }).waitFor();
   check(await modal.isVisible() && (await name.inputValue()) === "Synthetic retry succeeded"
     && (await observe()).name === originalName, "True write failure discarded the user's draft");
   await save.click();
