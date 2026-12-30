@@ -14,6 +14,65 @@ fn external(id: &str, kind: Kind, body: &str) -> pb::UserMessage {
     }
 }
 
+fn child(agent: &str, prompt: &str, simulated: bool) -> pb::AgentRunRequest {
+    let mut req = request(pb::UserMessage {
+        sent_by_agent_id: Some(agent.into()),
+        prompt_reference_id: Some(prompt.into()),
+        is_simulated_msg: Some(simulated),
+        ..user("", "same instruction")
+    });
+    req.subagent_type_name = Some("generalPurpose".into());
+    req
+}
+
+#[tokio::test]
+async fn idless_child_keeps_distinct_dispatches_across_restarts() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut direct = request(user("", "same instruction"));
+    direct.subagent_type_name = Some("generalPurpose".into());
+    let mut previous = Vec::new();
+    for (i, (req, turns)) in [
+        (direct, 1),
+        (child("", "", false), 1),
+        (child("alice", "", false), 2),
+        (child("bob", "", false), 3),
+        (child("bob", "ref", false), 4),
+        (child("bob", "ref", true), 5),
+        (child("bob", "ref", true), 5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = format!("dispatch-{i}");
+        let state = exchange(store.clone(), &provider, req, &id, None).await;
+        assert_eq!(state.turns.len(), turns, "{id}");
+        let history = provider.requests().pop().unwrap().history;
+        assert!(history.starts_with(&previous), "{id}");
+        assert_eq!(history == previous, i == 1 || i == 6, "{id}");
+        previous = history;
+    }
+}
+
+#[tokio::test]
+async fn idless_child_does_not_drop_a_live_dispatch_from_a_different_agent() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let state = exchange(
+        store,
+        &provider,
+        child("alice", "ref", false),
+        "live-dispatch",
+        child("bob", "ref", false).action,
+    )
+    .await;
+    let calls = provider.requests();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(state.turns.len(), 2);
+    assert!(calls[1].history.starts_with(&calls[0].history));
+    assert_eq!(calls[1].prompt, calls[0].prompt);
+}
+
 #[tokio::test]
 async fn project_messages_cannot_resume_paused_goals_or_request_compaction() {
     let (_dir, store) = fixtures::temp_store().await;

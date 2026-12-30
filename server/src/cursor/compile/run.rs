@@ -1241,6 +1241,14 @@ fn subagent_input_id(
     if fork.is_some() || sender.is_some() || !appended.is_empty() {
         serde_json::to_writer(&mut identity, &(fork, sender, appended))?;
     }
+    // Delegated prompts can have no structured sender. Match the transport's
+    // replay check so another agent's identical instruction survives a restart.
+    let agent = user.sent_by_agent_id.as_deref().unwrap_or_default();
+    let prompt = user.prompt_reference_id.as_deref().unwrap_or_default();
+    let simulated = user.is_simulated_msg.unwrap_or_default();
+    if !agent.is_empty() || !prompt.is_empty() || simulated {
+        serde_json::to_writer(&mut identity, &(agent, prompt, simulated))?;
+    }
     // Distinct unconfirmed bubbles can render identically. Use their IDs in
     // both the initial input anchor and the live retry identity.
     if !action_context.note_ids.is_empty() {
