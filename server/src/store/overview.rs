@@ -1,8 +1,6 @@
 //! Provides aggregate data for the control API.
 //! Efficient database aggregates for the desktop overview.
 
-use std::collections::BTreeMap;
-
 use chrono::Utc;
 use sqlx::Row;
 
@@ -140,33 +138,23 @@ impl Store {
         .bind(model_hashes)
         .fetch_all(&mut *tx)
         .await?;
-        let mut recorded = rows
+        // Decode every row before filling, including rows outside the emitted
+        // series, so all existing row-decoding errors still propagate.
+        let recorded = rows
             .into_iter()
             .map(|row| {
                 let bucket_start_ms: i64 = row.try_get("bucket_start_ms")?;
-                Ok((
+                Ok(TokenUsageBucket {
                     bucket_start_ms,
-                    TokenUsageBucket {
-                        bucket_start_ms,
-                        input_tokens: non_negative(row.try_get("input_tokens")?),
-                        cache_read_tokens: non_negative(row.try_get("cache_read_tokens")?),
-                        cache_write_tokens: non_negative(row.try_get("cache_write_tokens")?),
-                        output_tokens: non_negative(row.try_get("output_tokens")?),
-                    },
-                ))
+                    input_tokens: non_negative(row.try_get("input_tokens")?),
+                    cache_read_tokens: non_negative(row.try_get("cache_read_tokens")?),
+                    cache_write_tokens: non_negative(row.try_get("cache_write_tokens")?),
+                    output_tokens: non_negative(row.try_get("output_tokens")?),
+                })
             })
-            .collect::<Result<BTreeMap<_, _>>>()?;
-        let token_usage_series = (0..bucket_count)
-            .map(|offset| series_start_ms.saturating_add(offset.saturating_mul(bucket_ms)))
-            .map(|bucket_start_ms| {
-                recorded
-                    .remove(&bucket_start_ms)
-                    .unwrap_or(TokenUsageBucket {
-                        bucket_start_ms,
-                        ..TokenUsageBucket::default()
-                    })
-            })
-            .collect();
+            .collect::<Result<Vec<_>>>()?;
+        let token_usage_series =
+            fill_token_usage_series(recorded, series_start_ms, bucket_ms, bucket_count);
 
         tx.commit().await?;
 
@@ -177,6 +165,32 @@ impl Store {
             token_usage_series,
         })
     }
+}
+
+// SQL supplies one row per bucket, ordered by bucket_start_ms. Merge that
+// sequence with the requested nondecreasing bucket starts in one pass.
+fn fill_token_usage_series(
+    recorded: Vec<TokenUsageBucket>,
+    series_start_ms: i64,
+    bucket_ms: i64,
+    bucket_count: i64,
+) -> Vec<TokenUsageBucket> {
+    let mut recorded = recorded.into_iter().peekable();
+    (0..bucket_count)
+        .map(|offset| series_start_ms.saturating_add(offset.saturating_mul(bucket_ms)))
+        .map(|bucket_start_ms| {
+            while recorded
+                .next_if(|bucket| bucket.bucket_start_ms < bucket_start_ms)
+                .is_some()
+            {}
+            recorded
+                .next_if(|bucket| bucket.bucket_start_ms == bucket_start_ms)
+                .unwrap_or(TokenUsageBucket {
+                    bucket_start_ms,
+                    ..TokenUsageBucket::default()
+                })
+        })
+        .collect()
 }
 
 fn token_usage_buckets(

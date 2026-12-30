@@ -362,3 +362,102 @@ async fn empty_and_unreported_usage_return_zero_without_losing_calls() {
     assert_eq!(rows(&value)[0]["metrics"]["token_usage"], 0);
     assert_eq!(rows(&value)[0]["metrics"]["failed_calls"], 1);
 }
+
+fn map_fill_reference(
+    rows: &[TokenUsageBucket],
+    start: i64,
+    step: i64,
+    count: i64,
+) -> Vec<TokenUsageBucket> {
+    let mut old: std::collections::BTreeMap<_, _> = rows
+        .iter()
+        .cloned()
+        .map(|bucket| (bucket.bucket_start_ms, bucket))
+        .collect();
+    (0..count)
+        .map(|offset| start.saturating_add(offset.saturating_mul(step)))
+        .map(|at| {
+            old.remove(&at).unwrap_or(TokenUsageBucket {
+                bucket_start_ms: at,
+                ..TokenUsageBucket::default()
+            })
+        })
+        .collect()
+}
+
+fn fixture_usage_bucket(at: i64, n: i64) -> TokenUsageBucket {
+    TokenUsageBucket {
+        bucket_start_ms: at,
+        input_tokens: n,
+        cache_read_tokens: n + 1,
+        cache_write_tokens: n + 2,
+        output_tokens: n + 3,
+    }
+}
+
+#[test]
+fn sorted_bucket_fill_matches_map_for_empty_sparse_dense_and_saturated_series() {
+    let sparse = vec![
+        fixture_usage_bucket(-30, 1),
+        fixture_usage_bucket(0, 10),
+        fixture_usage_bucket(20, 20),
+        fixture_usage_bucket(60, 30),
+        fixture_usage_bucket(120, 40),
+    ];
+    let dense = (0..1440)
+        .map(|n| fixture_usage_bucket(n * 60, n))
+        .collect();
+    let saturated = vec![
+        fixture_usage_bucket(i64::MAX - 10, 10),
+        fixture_usage_bucket(i64::MAX, 20),
+    ];
+    for (rows, start, step, count) in [
+        (vec![], 0, 10, 12),
+        (sparse, 0, 10, 12),
+        (dense, 0, 60, 1440),
+        (saturated, i64::MAX - 10, 10, 4),
+    ] {
+        let expected = map_fill_reference(&rows, start, step, count);
+        assert_eq!(fill_token_usage_series(rows, start, step, count), expected);
+    }
+    let rows = vec![fixture_usage_bucket(i64::MAX, 42)];
+    let actual = fill_token_usage_series(rows, i64::MAX, 10, 3);
+    assert_eq!(actual[0], fixture_usage_bucket(i64::MAX, 42));
+    assert_eq!(
+        actual[1],
+        TokenUsageBucket {
+            bucket_start_ms: i64::MAX,
+            ..Default::default()
+        }
+    );
+    assert_eq!(actual[2], actual[1]);
+}
+
+#[test]
+fn sorted_bucket_fill_matches_map_for_fixed_seed_series() {
+    let mut seed = 0x5eed_6172_9abc_def0_u64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for case in 0..256 {
+        let count = 1 + (next() % 1440) as i64;
+        let step = 1 + (next() % 1000) as i64;
+        let start = (next() % 100_000) as i64 - 50_000;
+        let mut rows = std::collections::BTreeMap::new();
+        for _ in 0..(next() % (count as u64 + 100)) {
+            let offset = (next() % (count as u64 + 100)) as i64 - 50;
+            let at = start + offset * step;
+            rows.insert(at, fixture_usage_bucket(at, (next() % 100_000) as i64));
+        }
+        let rows: Vec<_> = rows.into_values().collect();
+        let expected = map_fill_reference(&rows, start, step, count);
+        assert_eq!(
+            fill_token_usage_series(rows, start, step, count),
+            expected,
+            "case {case}"
+        );
+    }
+}
