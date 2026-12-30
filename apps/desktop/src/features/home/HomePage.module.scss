@@ -7,6 +7,11 @@
   gap: 8px;
   padding: 12px;
   overflow-wrap: anywhere;
+
+  button[aria-disabled="true"] {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
 }
 
 .appliedFilter {

@@ -38,16 +38,42 @@ function colorMark(color: string): string {
   return `<span style="display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background-color:${color};vertical-align:middle"></span>`;
 }
 
-export function createDateLabels(locale: string) {
+function outsideDateRangeLabel() {
+  return t("日期超出显示范围");
+}
+
+export function createDateLabels(locale: string, buckets: readonly DailyTokenUsage[]) {
   const options = { month: "numeric", day: "numeric" } as const;
   const utcDay = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
+  let firstYear: number | undefined;
+  const spansYears = buckets.some(({ bucketStartMs }) => {
+    const year = new Date(bucketStartMs).getUTCFullYear();
+    if (!Number.isFinite(year)) return false;
+    firstYear ??= year;
+    return year !== firstYear;
+  });
+  const utcDate = spansYears ? new Intl.DateTimeFormat(locale, { ...options, year: "numeric", timeZone: "UTC" }) : utcDay;
   return {
-    formatDay: (value: Date) => utcDay.format(value),
+    formatDay: (value: Date) => Number.isFinite(value.getTime()) ? utcDay.format(value) : outsideDateRangeLabel(),
     formatTooltipTime(bucketStartMs: number, granularity: TokenUsageGranularity) {
       const value = new Date(bucketStartMs);
-      if (granularity === "day") return utcDay.format(value);
+      if (!Number.isFinite(value.getTime())) return outsideDateRangeLabel();
+      if (granularity === "day") return utcDate.format(value);
       // Unlike a cached local formatter, Date follows timezone changes while the window is open.
-      return `${value.toLocaleDateString(locale, options)} ${pad(value.getHours())}:${pad(value.getMinutes())}`;
+      const local = `${value.toLocaleDateString(locale, options)} ${pad(value.getHours())}:${pad(value.getMinutes())}`;
+      const offset = value.getTimezoneOffset();
+      // A fall-back clock change can give distinct buckets the same local minute.
+      // Recompute using the current timezone, rather than caching old offsets.
+      const repeated = buckets.some(({ bucketStartMs: otherStamp }) => {
+        const other = new Date(otherStamp);
+        return other.getTimezoneOffset() !== offset
+          && other.getFullYear() === value.getFullYear()
+          && other.getMonth() === value.getMonth() && other.getDate() === value.getDate()
+          && other.getHours() === value.getHours() && other.getMinutes() === value.getMinutes();
+      });
+      if (!repeated) return local;
+      const magnitude = Math.abs(offset);
+      return `${local} UTC${offset > 0 ? "-" : "+"}${pad(Math.floor(magnitude / 60))}:${pad(magnitude % 60)}`;
     },
   };
 }
@@ -58,6 +84,7 @@ function pad(value: number) {
 
 function formatAxisLabel(bucketStartMs: number, granularity: TokenUsageGranularity, formatDay: (value: Date) => string) {
   const value = new Date(bucketStartMs);
+  if (!Number.isFinite(value.getTime())) return outsideDateRangeLabel();
   if (granularity === "minute" || granularity === "hour") {
     return `${pad(value.getHours())}:${pad(value.getMinutes())}`;
   }
@@ -74,12 +101,14 @@ export function totalTokens(day: DailyTokenUsage) {
 export function DailyTokenUsageChart({
   data,
   granularity,
+  averageSummaryId,
 }: {
   data: DailyTokenUsage[];
   granularity: TokenUsageGranularity;
+  averageSummaryId?: string;
 }) {
   const { locale } = useI18n();
-  const { formatDay, formatTooltipTime } = useMemo(() => createDateLabels(locale), [locale]);
+  const { formatDay, formatTooltipTime } = useMemo(() => createDateLabels(locale, data), [locale, data]);
   const hovered = useRef(false);
   const updateHover = (event: MouseEvent<HTMLDivElement>, active: boolean) => {
     hovered.current = active;
@@ -91,13 +120,26 @@ export function DailyTokenUsageChart({
       } }],
     });
   };
-  const maximumTotal = data.reduce((maximum, day) => Math.max(maximum, totalTokens(day)), 0);
-  const axisMaximum = Math.max(1, maximumTotal / DATA_HEIGHT_RATIO);
-  const emptyBarHeight = axisMaximum * EMPTY_BAR_RATIO;
-  const nonZeroTotals = data.map(totalTokens).filter((total) => total !== 0);
-  const averageLevel = nonZeroTotals.length === 0
-    ? 0
-    : nonZeroTotals.reduce((sum, total) => sum + total, 0) / nonZeroTotals.length;
+  const { axisMaximum, emptyBarHeight, averageLevel, nonZeroCount } = useMemo(() => {
+    let maximumTotal = 0;
+    let nonZeroSum = 0;
+    let nonZeroCount = 0;
+    data.forEach((day) => {
+      const total = totalTokens(day);
+      maximumTotal = Math.max(maximumTotal, total);
+      if (total !== 0) {
+        nonZeroSum += total;
+        nonZeroCount += 1;
+      }
+    });
+    const axisMaximum = Math.max(1, maximumTotal / DATA_HEIGHT_RATIO);
+    return {
+      axisMaximum,
+      emptyBarHeight: axisMaximum * EMPTY_BAR_RATIO,
+      nonZeroCount,
+      averageLevel: nonZeroCount === 0 ? 0 : nonZeroSum / nonZeroCount,
+    };
+  }, [data]);
 
   const option = useMemo<EChartsCoreOption>(() => ({
     animationDuration: 450,
@@ -214,10 +256,20 @@ export function DailyTokenUsageChart({
     ],
   }), [averageLevel, axisMaximum, data, emptyBarHeight, formatDay, formatTooltipTime, granularity]);
 
-  return <EChart
-    option={option}
-    className={styles.root}
-    onMouseEnter={event => updateHover(event, true)}
-    onMouseLeave={event => updateHover(event, false)}
-  />;
+  return <>
+    <EChart
+      option={option}
+      className={styles.root}
+      onMouseEnter={event => updateHover(event, true)}
+      onMouseLeave={event => updateHover(event, false)}
+    />
+    {averageSummaryId && data.length > 0 && <span id={averageSummaryId} className={styles.averageSummary}>
+      {nonZeroCount > 0
+        ? t("非零用量时段的平均 Token 用量：{tokens}（{active}/{total} 个时段）", {
+          tokens: averageLevel.toLocaleString(locale, { maximumFractionDigits: 2 }),
+          active: nonZeroCount.toLocaleString(locale), total: data.length.toLocaleString(locale),
+        })
+        : t("没有非零用量时段（0/{total}；平均线为 0）", { total: data.length.toLocaleString(locale) })}
+    </span>}
+  </>;
 }
