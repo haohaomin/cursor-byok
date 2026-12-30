@@ -98,8 +98,16 @@ pub(super) fn child_message(
         // A committed injection is marked as a steer for the Cursor UI.
         // Its original request may not have had that flag or empty fields.
         message.turn_steer = None;
-        if message.prompt_reference_id.as_deref() == Some("") {
-            message.prompt_reference_id = None;
+        if message.is_simulated_msg == Some(false) {
+            message.is_simulated_msg = None;
+        }
+        for id in [
+            &mut message.sent_by_agent_id,
+            &mut message.prompt_reference_id,
+        ] {
+            if id.as_deref() == Some("") {
+                *id = None;
+            }
         }
         if message.sender.as_ref() == Some(&pb::MessageSender::default()) {
             message.sender = None;
@@ -537,6 +545,8 @@ mod tests {
         };
         let sent = key(&user);
         user.turn_steer = Some(true);
+        user.is_simulated_msg = Some(false);
+        user.sent_by_agent_id = Some(String::new());
         user.sender = Some(pb::MessageSender::default());
         user.prompt_reference_id = Some(String::new());
         user.selected_context = Some(pb::SelectedContext {
@@ -546,6 +556,12 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(sent, key(&user));
+        user.is_simulated_msg = Some(true);
+        assert_ne!(sent, key(&user));
+        user.is_simulated_msg = None;
+        user.sent_by_agent_id = Some("worker".into());
+        assert_ne!(sent, key(&user));
+        user.sent_by_agent_id = None;
         user.prompt_reference_id = Some("another prompt".into());
         assert_ne!(sent, key(&user));
         user.prompt_reference_id = None;
