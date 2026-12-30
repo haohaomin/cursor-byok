@@ -1,6 +1,6 @@
 # 文档导航
 
-[12 月 18 日的两批修复](work-status.md#两批修复)已随 v1.2.67 发布。以 v1.2.71 为基线的[上游问题复测](issues.md#上游问题复测)单独列出，标为本地的修复尚未发布。安装包见 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases)。
+12 月 30 日以 v1.2.71 为基线，合并了 [160 个本仓库 PR 和 85 个本地提交](pull-requests.md#2026-12-30-本仓库合并)。原帖的验收范围见 [Issue 清单](issues.md#本轮修复与验证)。已发布的版本和安装包以 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases) 为准。
 
 | 你要找什么 | 入口 |
 | --- | --- |

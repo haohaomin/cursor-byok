@@ -1,6 +1,6 @@
 # 维护状态与上游问题处理
 
-当前的[上游复测记录](issues.md#上游问题复测)以 v1.2.71 为基线。[12 月 18 日合入的两批修复](work-status.md#两批修复)已随 v1.2.67 发布。以下保留各次核验时的版本和结果。
+12 月 30 日的[合并记录](pull-requests.md#2026-12-30-本仓库合并)包含 160 个本仓库 PR 和 85 个本地提交。升级前请查看[行为变化](issues.md#升级前须知)和[上游问题复测](issues.md#本轮修复与验证)。安装包见 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases)。下文保留各次核验时的版本和结果。
 
 ## 2026-12-18 发布与主线
 

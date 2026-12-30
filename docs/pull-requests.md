@@ -1,14 +1,365 @@
 # PR 审查清单
 
+## 2026-12-30 本仓库合并
+
+[本仓库](https://github.com/haohaomin/cursor-byok)的 **160 个 PR**（#471–#631，不含 #596）分 17 组合入，保留 178 个原始提交。合并基线为 v1.2.71（`7ac0413f`）及其后的 [85 个本地提交](https://github.com/haohaomin/cursor-byok/compare/7ac0413f...225b65bb)。这些提交覆盖服务端恢复、子任务交接、工具输入、Windows 路径和索引等问题。[上游 Issue 验收](issues.md#本轮修复与验证)与[归档上游的 41 个 PR](#上游-pr-当前结论)单独记录。版本和安装包见 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases)。
+
+审查时均以本仓库 `main` 为目标，无草稿或关联 Issue。逐项核对了提交、差异、评论、评审和检查结果。144 个 PR 的原始检查通过，另 16 个有任务失败或取消。#597、#614、#620、#621、#623、#627、#629–#631 的 Rust 格式已统一。#613、#615–#619、#625、#631 的 macOS 任务被取消。#623 另有一次 Windows 插件测试超时，同一用例在本次 Windows 环境单独重跑 3 次均通过。
+
+### 组合修复与验证
+
+- **渠道保存**　合并 #476 和 #518 后，如果写入成功而目录刷新失败，旧目录会锁住后续保存，甚至将渠道名称改回旧值。[修复](https://github.com/haohaomin/cursor-byok/commit/aa5d397186b0155c269256fd95591429341624fc)让编辑器只接受回执之后成功读取的目录。新建后再次保存使用返回的 ID，其他窗口随后改名仍会阻止覆盖。[保存回归](../apps/desktop/tests/browser/channel-pending-receipt.check.js)从 8/11 到 11/11，[远端变更回归](../apps/desktop/tests/browser/channel-unsaved-remote-rebase.check.js)同时通过。
+- **模型与插件**　54 个路径涉及多个 PR。合并时同时核对模型移动的来源和目的地，区分同名资源组、替换后的账号和已失效的授权入口。导入预览、批量确认及迟到的回执都必须对应当前对象。
+- **日期与计价**　极端日期超出可显示范围时单独提示，不改变相邻时间段的年份显示。极端费率下修正了明细可能溢出而总额仍可表示的问题。浏览器[回归脚本](https://github.com/haohaomin/cursor-byok/commit/508f4f40)还修正了失败请求的读取方式，并在断言前等待原生失焦和滚动结束。
+
+- **Windows**　Rust 工作区 77 个测试目标共 2,294 项通过，默认跳过 69 项。另跑服务端 65 项和检索耗时用例 4 项，均通过。插件生命周期套件单线程 135 项通过，与上述测试有重叠。五个内置插件的 Deno 离线测试共 273 项通过。工作区 Clippy、桌面生产构建和 Tauri 调试构建通过。
+- **跨系统联调**　在 Windows 编译 macOS ARM64 服务端与测试，两端各通过 104 项 `user_hook_context` 测试。用打包的前端、临时服务和独立 SQLite 库测试渠道保存。模拟 CA 就绪及两次目录读取失败，实际发出一次新建、三次更新。重启后只有一个渠道，最后一次修改仍在，数据库检查通过。对 #627 用 720 条模拟调用比较新旧服务端，80 个查询返回的 21,568 个时间段及总量与独立计算一致。
+- **桌面端与脚本**　两套 TypeScript 检查通过。前端测试在 macOS 上 424 项通过，Windows 上 423 项通过。该主机无法单独切换子进程的默认区域，跳过的英语与捷克语排序对照在 macOS 上通过。四种语言各 758 条。Rust 格式、存储报告测试及 45 项发布脚本测试通过。
+- **浏览器**　用隔离的 Chromium 和 Chrome 执行 [160 份检查脚本](../apps/desktop/tests/browser/)，其中导出分网页和桌面两种路径，共 161 组通过。另测 #617 的 32 组窗口尺寸与语言组合，以及 #607、#608 的独立滚动用例。用模拟接口与账号验证，不涉及真实供应商授权、读屏语音或原帖中的远程窗口。耗时用例仅验证调试构建能完成，不据此推断正式包的性能。
+
+### 逐项审查与合并提交
+
+展开各组可查看 PR、审查时的最后提交和核对内容。高风险涉及写入、删除、授权或并发覆盖，中风险涉及交互、计算与结果顺序，低风险主要涉及展示和文档。
+
+<details>
+<summary>文档与存储统计 · 5 项 · ac4b51ce</summary>
+
+[合并提交 ac4b51ce](https://github.com/haohaomin/cursor-byok/commit/ac4b51ce79b5f426941386e52009f89da8b4e3d1)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#584](https://github.com/haohaomin/cursor-byok/pull/584) | `6b855a91` | 低 | 校正文档中跟随系统语言的俄语选项。 |
+| [#588](https://github.com/haohaomin/cursor-byok/pull/588) | `857ea9a6` | 低 | 标明历史维护记录的核验时间。 |
+| [#589](https://github.com/haohaomin/cursor-byok/pull/589) | `510f8ec2` | 低 | 存储统计报告中的多行表名保持单行显示。 |
+| [#612](https://github.com/haohaomin/cursor-byok/pull/612) | `2b05126c` | 低 | 说明恢复默认文档后仍需保存。 |
+| [#613](https://github.com/haohaomin/cursor-byok/pull/613) | `61eeaace` | 低 | 指南建议使用 Node.js 22 LTS 的最新补丁版本。 |
+
+</details>
+
+<details>
+<summary>检索评测与耗时报告 · 8 项 · b94bb9b3</summary>
+
+[合并提交 b94bb9b3](https://github.com/haohaomin/cursor-byok/commit/b94bb9b35650b17e0ceff44539d2a081fcc19326)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#587](https://github.com/haohaomin/cursor-byok/pull/587) | `2c7d0eea` | 中 | 核对每条基准查询的耗时样本数与配置次数是否一致。 |
+| [#591](https://github.com/haohaomin/cursor-byok/pull/591) | `3e79f8d2` | 中 | 将基准质量报告的统计范围限制为前十项。 |
+| [#593](https://github.com/haohaomin/cursor-byok/pull/593) | `58b2fce2` | 中 | 转换精度边界上的比率仍按包含等号的条件判断。 |
+| [#594](https://github.com/haohaomin/cursor-byok/pull/594) | `1111f76c` | 低 | 在 Markdown 明细中保留原文标点。 |
+| [#595](https://github.com/haohaomin/cursor-byok/pull/595) | `e2726738` | 低 | 表格标签保留普通标点，同时处理表格分隔符。 |
+| [#597](https://github.com/haohaomin/cursor-byok/pull/597) | `bb988198` | 低 | 将含换行的数据集名称显示为单行标题。 |
+| [#598](https://github.com/haohaomin/cursor-byok/pull/598) | `62ba9e67` | 低 | 文档说明首次命中指标及耗时样本的统计口径。 |
+| [#628](https://github.com/haohaomin/cursor-byok/pull/628) | `50744979` | 中 | 在报告汇总前拒绝无效耗时样本。 |
+
+</details>
+
+<details>
+<summary>语法解析与按行分块 · 4 项 · 9f6a0d70</summary>
+
+[合并提交 9f6a0d70](https://github.com/haohaomin/cursor-byok/commit/9f6a0d703a410b4aa04f404dc67984d36f908261)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#590](https://github.com/haohaomin/cursor-byok/pull/590) | `8ad24bb2` | 中 | TSX 文件由支持 JSX 的解析器分块。 |
+| [#629](https://github.com/haohaomin/cursor-byok/pull/629) | `933d89a6` | 中 | 逐个处理语法树子节点边界，省去中间数组。 |
+| [#630](https://github.com/haohaomin/cursor-byok/pull/630) | `3283a2b2` | 中 | 分块时保留普通 Rust 注释的完整文本。 |
+| [#631](https://github.com/haohaomin/cursor-byok/pull/631) | `2e9000bd` | 中 | 按行分块时逐个传入行边界，保留原合并规则。 |
+
+</details>
+
+<details>
+<summary>符号识别、检索与排序 · 12 项 · 3ef2678a</summary>
+
+[合并提交 3ef2678a](https://github.com/haohaomin/cursor-byok/commit/3ef2678a46d416ebaa90881761ef41024bd32028)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#585](https://github.com/haohaomin/cursor-byok/pull/585) | `d08499f3` | 中 | 特殊文件名的排序权重不随所在目录深度变化。 |
+| [#586](https://github.com/haohaomin/cursor-byok/pull/586) | `5cc77715` | 中 | 同一推断证据只保留一次，并保持原有分数顺序。 |
+| [#592](https://github.com/haohaomin/cursor-byok/pull/592) | `6a36673b` | 中 | 扩大离线量化分数累加时的数值范围。 |
+| [#599](https://github.com/haohaomin/cursor-byok/pull/599) | `8bf9a8f2` | 中 | 请求少量结果时限制候选排序工作量。 |
+| [#603](https://github.com/haohaomin/cursor-byok/pull/603) | `f42b5c40` | 中 | BM25 按结果数限制排序范围，保留原有分数和顺序。 |
+| [#606](https://github.com/haohaomin/cursor-byok/pull/606) | `819a805d` | 中 | 减少 BM25 对同一文档累加器的重复查找。 |
+| [#609](https://github.com/haohaomin/cursor-byok/pull/609) | `a2311e5a` | 中 | 将 TypeScript 的 `declare function` 识别为声明。 |
+| [#611](https://github.com/haohaomin/cursor-byok/pull/611) | `4d20f1f5` | 中 | 截断的 ASCII 标识符不能作为完整符号命中。 |
+| [#614](https://github.com/haohaomin/cursor-byok/pull/614) | `6205bd2d` | 中 | 识别含接收者的具名 Go 方法定义。 |
+| [#620](https://github.com/haohaomin/cursor-byok/pull/620) | `d74d4561` | 中 | 合并按文件统计的重排数据，保留最佳候选和分数次序。 |
+| [#621](https://github.com/haohaomin/cursor-byok/pull/621) | `a76355d2` | 中 | TypeScript 块注释里的示例不作为实际函数定义。 |
+| [#623](https://github.com/haohaomin/cursor-byok/pull/623) | `4aa35be8` | 中 | 直接遍历 ASCII 标识符分界，移除临时数组。 |
+
+</details>
+
+<details>
+<summary>多语言词条与构建校验 · 3 项 · 2b0af45a</summary>
+
+[合并提交 2b0af45a](https://github.com/haohaomin/cursor-byok/commit/2b0af45ab2496985e859af196867770fc6e201d4)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#619](https://github.com/haohaomin/cursor-byok/pull/619) | `fa14bcff` | 低 | 稳定翻译目录中源文件引用的排列顺序。 |
+| [#625](https://github.com/haohaomin/cursor-byok/pull/625) | `642a8063` | 中 | 仅含空白字符的翻译按缺失处理。 |
+| [#626](https://github.com/haohaomin/cursor-byok/pull/626) | `6fdd9df8` | 中 | 正常构建时核对当前源码与生成的中文词条。 |
+
+</details>
+
+<details>
+<summary>滚动、虚拟列表与选择器 · 11 项 · 6116ae4d</summary>
+
+[合并提交 6116ae4d](https://github.com/haohaomin/cursor-byok/commit/6116ae4d75625004574e1c26006939bd7495c406)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#481](https://github.com/haohaomin/cursor-byok/pull/481) | `8a472710` | 中 | 清空模型选择后恢复键盘焦点。 |
+| [#505](https://github.com/haohaomin/cursor-byok/pull/505) | `86ca1a5a` | 中 | 滚动区域中的文本框优先使用原生滚动。 |
+| [#507](https://github.com/haohaomin/cursor-byok/pull/507) | `a14643a5` | 中 | 离开缓存页面后停止原有滚动条拖动。 |
+| [#550](https://github.com/haohaomin/cursor-byok/pull/550) | `4e99968f` | 中 | 菜单项变为禁用时，将键盘焦点移到可用位置。 |
+| [#552](https://github.com/haohaomin/cursor-byok/pull/552) | `35a44d80` | 低 | 提升浅色主题下操作菜单说明文字的对比度。 |
+| [#568](https://github.com/haohaomin/cursor-byok/pull/568) | `fd88c2bc` | 中 | 首次使用虚拟列表的范围索引时再初始化。 |
+| [#573](https://github.com/haohaomin/cursor-byok/pull/573) | `9c184369` | 中 | 模型组虚拟行移除时保留键盘操作位置。 |
+| [#574](https://github.com/haohaomin/cursor-byok/pull/574) | `8d8f90d0` | 中 | 按选项值查找键盘导航目标，避免反复扫描。 |
+| [#582](https://github.com/haohaomin/cursor-byok/pull/582) | `6b7f8c55` | 中 | 列表内容未变化时复用虚拟行标识的计算结果。 |
+| [#607](https://github.com/haohaomin/cursor-byok/pull/607) | `3bc8e860` | 中 | 前面的虚拟行增高时，已滚动到底部的视图继续贴底。 |
+| [#608](https://github.com/haohaomin/cursor-byok/pull/608) | `87d0c667` | 中 | 内容缩短后使用最新的滚动尺寸。 |
+
+</details>
+
+<details>
+<summary>调用记录、MCP 与原生窗口 · 8 项 · 248fc134</summary>
+
+[合并提交 248fc134](https://github.com/haohaomin/cursor-byok/commit/248fc1344a36921d1eda98589dd09161d07e742b)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#474](https://github.com/haohaomin/cursor-byok/pull/474) | `27182d25` | 中 | 关闭 MCP 连接配置后，焦点回到对应入口。 |
+| [#478](https://github.com/haohaomin/cursor-byok/pull/478) | `09a0c665` | 中 | 退出加载失败的图片预览后，键盘仍可操作原页面。 |
+| [#488](https://github.com/haohaomin/cursor-byok/pull/488) | `65052daf` | 中 | 最大化或还原窗口的指令尚未结束时阻止重复提交。 |
+| [#496](https://github.com/haohaomin/cursor-byok/pull/496) | `2e29392c` | 中 | Dock 可见性恢复失败时明确提示状态未确认。 |
+| [#554](https://github.com/haohaomin/cursor-byok/pull/554) | `b4b0991c` | 中 | 区分夏令时回拨导致的两次相同本地调用时间。 |
+| [#601](https://github.com/haohaomin/cursor-byok/pull/601) | `84ab13bc` | 低 | 成功读取空调用列表后提供可访问的空状态。 |
+| [#602](https://github.com/haohaomin/cursor-byok/pull/602) | `d3143540` | 低 | 调用记录单元格的标题显示完整模型组名称。 |
+| [#605](https://github.com/haohaomin/cursor-byok/pull/605) | `ae3f83c0` | 低 | 分页控件获得焦点时可读出当前每页条数。 |
+
+</details>
+
+<details>
+<summary>页面刷新与设置恢复 · 11 项 · 313555b7</summary>
+
+[合并提交 313555b7](https://github.com/haohaomin/cursor-byok/commit/313555b7c63138f433ce952c50f47b53e929887a)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#477](https://github.com/haohaomin/cursor-byok/pull/477) | `ebaccde0` | 中 | 压缩设置读取失败后允许重新读取。 |
+| [#492](https://github.com/haohaomin/cursor-byok/pull/492) | `6480e5ea` | 中 | 点击设置工具栏刷新时同时更新存储统计。 |
+| [#493](https://github.com/haohaomin/cursor-byok/pull/493) | `7bcab47d` | 高 | 依次保存详细记录开关，迟到的读取不能覆盖确认结果。 |
+| [#495](https://github.com/haohaomin/cursor-byok/pull/495) | `bf5e9675` | 中 | 配置刷新完成即可解除忙碌状态，调用记录可稍后返回。 |
+| [#498](https://github.com/haohaomin/cursor-byok/pull/498) | `d5f6bab7` | 中 | 输入法确认候选词时，回车不会提交 TAB 地址。 |
+| [#501](https://github.com/haohaomin/cursor-byok/pull/501) | `5ee0d8be` | 中 | 模态窗口打开时，隔离背后的应用内容。 |
+| [#515](https://github.com/haohaomin/cursor-byok/pull/515) | `011e9e5b` | 中 | Explore 保存失败，重新进入页面后再核对当前值。 |
+| [#530](https://github.com/haohaomin/cursor-byok/pull/530) | `114c1a73` | 高 | 代理设置未改动时使用新读取的值，避免旧草稿覆盖。 |
+| [#544](https://github.com/haohaomin/cursor-byok/pull/544) | `c0e6f03a` | 中 | 输入法确认候选词时，不提交压缩参数。 |
+| [#549](https://github.com/haohaomin/cursor-byok/pull/549) | `70fe27fc` | 中 | 必要配置读取失败时保留原始错误，不受调用记录结果影响。 |
+| [#578](https://github.com/haohaomin/cursor-byok/pull/578) | `36e56aed` | 中 | 压缩参数无效时保留可见的校验提示。 |
+
+</details>
+
+<details>
+<summary>应用 API 与 Cursor 提示词 · 8 项 · 0d65a6e1</summary>
+
+[合并提交 0d65a6e1](https://github.com/haohaomin/cursor-byok/commit/0d65a6e11986f33767b5ef8c57fe166547645e79)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#473](https://github.com/haohaomin/cursor-byok/pull/473) | `81b2da44` | 高 | 设置页暂时隐藏时，仍接收已提交的应用 API 密钥保存结果。 |
+| [#497](https://github.com/haohaomin/cursor-byok/pull/497) | `966f9ce2` | 低 | 应用 API 的无效输入与对应报错关联。 |
+| [#509](https://github.com/haohaomin/cursor-byok/pull/509) | `e4c9093e` | 中 | 提示词保存失败时，在当前编辑器保留错误反馈。 |
+| [#517](https://github.com/haohaomin/cursor-byok/pull/517) | `8bc1ae80` | 高 | 应用 API 密钥清除被确认后，后续保存不再重复清除。 |
+| [#519](https://github.com/haohaomin/cursor-byok/pull/519) | `209c2b93` | 高 | 刷新时保留尚未提交的应用 API 认证设置。 |
+| [#521](https://github.com/haohaomin/cursor-byok/pull/521) | `38fabcb5` | 高 | 刷新时保留本地编辑，并更新未改动的 Cursor 提示词文档。 |
+| [#535](https://github.com/haohaomin/cursor-byok/pull/535) | `d4516691` | 低 | 为 Cursor 提示词编辑入口提供已保存文档的无障碍说明。 |
+| [#542](https://github.com/haohaomin/cursor-byok/pull/542) | `205b71e6` | 中 | 提示词异步打开后，仅在用户未主动转移焦点时恢复对应入口。 |
+
+</details>
+
+<details>
+<summary>模型组、Commit 与计价 · 11 项 · dc3cd610</summary>
+
+[合并提交 dc3cd610](https://github.com/haohaomin/cursor-byok/commit/dc3cd61027de6be2831e795fd160f13fa6406d74)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#522](https://github.com/haohaomin/cursor-byok/pull/522) | `19d1d475` | 高 | 保留已确认的模型组目标变更，避免被其他字段的编辑覆盖。 |
+| [#527](https://github.com/haohaomin/cursor-byok/pull/527) | `bcb83c7c` | 高 | 未编辑 Commit 提示词时，使用新读取的文档。 |
+| [#531](https://github.com/haohaomin/cursor-byok/pull/531) | `224af236` | 高 | 未编辑 Commit 模型时，显示新读取的选择。 |
+| [#534](https://github.com/haohaomin/cursor-byok/pull/534) | `8ed82afe` | 中 | 返回缓存页面后，模型组编辑器仍记得原来打开它的控件。 |
+| [#539](https://github.com/haohaomin/cursor-byok/pull/539) | `6090f807` | 中 | 计价编辑与汇总可以区分同名模型。 |
+| [#540](https://github.com/haohaomin/cursor-byok/pull/540) | `caef21e8` | 中 | Commit 模型选择可以区分同名选项。 |
+| [#545](https://github.com/haohaomin/cursor-byok/pull/545) | `5321a916` | 中 | 重新进入页面后，模型组设置能把焦点还给原入口。 |
+| [#553](https://github.com/haohaomin/cursor-byok/pull/553) | `8208fe3d` | 低 | 将计价错误关联到实际编辑的字段。 |
+| [#567](https://github.com/haohaomin/cursor-byok/pull/567) | `1ffc6655` | 中 | 在提交前检查模型组名称长度。 |
+| [#569](https://github.com/haohaomin/cursor-byok/pull/569) | `9d0aede7` | 中 | 从其他页面返回后，焦点可以回到新建模型组入口。 |
+| [#600](https://github.com/haohaomin/cursor-byok/pull/600) | `e88e2627` | 低 | 模型组长说明可在窄窗口换行。 |
+
+</details>
+
+<details>
+<summary>模型编辑、测试与排序 · 11 项 · 1e7766a1</summary>
+
+[合并提交 1e7766a1](https://github.com/haohaomin/cursor-byok/commit/1e7766a153aa6716d7c22ba0bcb65dc12afd90e5)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#471](https://github.com/haohaomin/cursor-byok/pull/471) | `e4d717b9` | 高 | 模型重新排序成功后，迟到的旧目录不能恢复原顺序。 |
+| [#485](https://github.com/haohaomin/cursor-byok/pull/485) | `c09e59e7` | 高 | 保存失败只在发起操作的模型编辑器中提示。 |
+| [#500](https://github.com/haohaomin/cursor-byok/pull/500) | `2251bc81` | 中 | 键盘可进入并阅读模型测试详情。 |
+| [#520](https://github.com/haohaomin/cursor-byok/pull/520) | `ec439fe2` | 中 | 渠道连接配置变化后，原模型发现结果失效。 |
+| [#523](https://github.com/haohaomin/cursor-byok/pull/523) | `412b5802` | 高 | 编辑模型时，未改动的提示词和令牌参数跟随新配置。 |
+| [#528](https://github.com/haohaomin/cursor-byok/pull/528) | `6125b376` | 高 | 确认删除前模型身份变化时撤销旧确认。 |
+| [#529](https://github.com/haohaomin/cursor-byok/pull/529) | `9038f6f3` | 中 | 模型输出上限改变后，旧测试结果失效。 |
+| [#541](https://github.com/haohaomin/cursor-byok/pull/541) | `088057e1` | 中 | 模型行排序后，焦点跟随被移动的模型。 |
+| [#548](https://github.com/haohaomin/cursor-byok/pull/548) | `c272b90f` | 低 | Cursor 接管状态变化时同步更新已展开的提示。 |
+| [#566](https://github.com/haohaomin/cursor-byok/pull/566) | `5f48c22b` | 中 | 按模型标识查找所属渠道，减少重复遍历。 |
+| [#604](https://github.com/haohaomin/cursor-byok/pull/604) | `c8328484` | 低 | 普通模型行的操作与其可见标识关联。 |
+
+</details>
+
+<details>
+<summary>渠道、发布范围与表单 · 13 项 · c059373a</summary>
+
+[合并提交 c059373a](https://github.com/haohaomin/cursor-byok/commit/c059373aadcae42f9040a855c84d2485c327a4b8)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#476](https://github.com/haohaomin/cursor-byok/pull/476) | `89084979` | 高 | 保存中继续编辑渠道时保留草稿，新建成功后按返回的 ID 更新。 |
+| [#489](https://github.com/haohaomin/cursor-byok/pull/489) | `a5ca1dc2` | 低 | 模型编辑器的选择控件提供已选值的无障碍描述。 |
+| [#504](https://github.com/haohaomin/cursor-byok/pull/504) | `e1e14061` | 中 | 已读取过的外部 API 设置再次读取失败时可以重试。 |
+| [#508](https://github.com/haohaomin/cursor-byok/pull/508) | `3f81844a` | 高 | 批量设置推理强度时锁定已提交的选项，等待回执。 |
+| [#510](https://github.com/haohaomin/cursor-byok/pull/510) | `44d6b7fc` | 低 | 批量推理强度控件说明当前选择。 |
+| [#514](https://github.com/haohaomin/cursor-byok/pull/514) | `b973fdff` | 高 | 移动目的渠道消失或被替换后必须重新选择。 |
+| [#518](https://github.com/haohaomin/cursor-byok/pull/518) | `f3d3ee5a` | 高 | 渠道未修改的字段跟随最新有效目录，同字段冲突时阻止覆盖。 |
+| [#524](https://github.com/haohaomin/cursor-byok/pull/524) | `723a64dd` | 高 | 首次外部 API 配置读取成功前禁用敏感内容显示。 |
+| [#532](https://github.com/haohaomin/cursor-byok/pull/532) | `6c7a69cf` | 高 | 首次成功读取渠道目录前禁止更改发布范围。 |
+| [#533](https://github.com/haohaomin/cursor-byok/pull/533) | `5bcb499d` | 高 | 移动模型前核对所选对象，剔除同标识的替代模型。 |
+| [#536](https://github.com/haohaomin/cursor-byok/pull/536) | `039304fa` | 中 | 首次读取外部 API 设置失败时，重试期间保留焦点并阻止重复请求。 |
+| [#563](https://github.com/haohaomin/cursor-byok/pull/563) | `e15545d1` | 中 | 发布列表中可以识别完整的长渠道名称。 |
+| [#580](https://github.com/haohaomin/cursor-byok/pull/580) | `c4e5e283` | 低 | 组合框查找首个匹配项时减少无效遍历。 |
+
+</details>
+
+<details>
+<summary>插件管理、导入导出与批量操作 · 10 项 · 9ac783b9</summary>
+
+[合并提交 9ac783b9](https://github.com/haohaomin/cursor-byok/commit/9ac783b9a6f9646071b1ca0bacccb07e54cd643a)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#472](https://github.com/haohaomin/cursor-byok/pull/472) | `d4317d0b` | 高 | 插件从目录消失时，关闭其管理窗口并作废旧操作。 |
+| [#475](https://github.com/haohaomin/cursor-byok/pull/475) | `c470a42f` | 高 | 批量操作跳过确认后被同名新账号取代的目标。 |
+| [#482](https://github.com/haohaomin/cursor-byok/pull/482) | `825f6f41` | 中 | 取消插件安装预览后，焦点回到安装入口。 |
+| [#491](https://github.com/haohaomin/cursor-byok/pull/491) | `fd69402a` | 高 | 桌面端导出账号时使用当前运行实例的地址。 |
+| [#511](https://github.com/haohaomin/cursor-byok/pull/511) | `707fc1fd` | 高 | 支持分别导出插件提供的各个资源组。 |
+| [#512](https://github.com/haohaomin/cursor-byok/pull/512) | `42e4ca13` | 高 | 将导入预览和确认绑定至所选资源组。 |
+| [#513](https://github.com/haohaomin/cursor-byok/pull/513) | `18fc1df6` | 高 | 同名资源组的批量操作明确区分实际目标。 |
+| [#546](https://github.com/haohaomin/cursor-byok/pull/546) | `a36576dc` | 中 | 取消插件初始化失败后可重试。 |
+| [#558](https://github.com/haohaomin/cursor-byok/pull/558) | `2b1fcda1` | 中 | 刷新插件目录后保持当前滚动位置。 |
+| [#561](https://github.com/haohaomin/cursor-byok/pull/561) | `084715b9` | 低 | 提升插件状态标记的文字对比度。 |
+
+</details>
+
+<details>
+<summary>插件账号、授权与模型选择 · 15 项 · 327a4139</summary>
+
+[合并提交 327a4139](https://github.com/haohaomin/cursor-byok/commit/327a4139b9f456230a72b5035fdd4f89d1ed43e0)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#479](https://github.com/haohaomin/cursor-byok/pull/479) | `282f342a` | 中 | 授权轮询恢复后清除已过期的网络错误。 |
+| [#486](https://github.com/haohaomin/cursor-byok/pull/486) | `cb191c0d` | 中 | 资源列表翻到首页或末页时保持键盘可操作。 |
+| [#487](https://github.com/haohaomin/cursor-byok/pull/487) | `9063a5fc` | 高 | 账号被替换后，旧资源卡片上的操作失效。 |
+| [#490](https://github.com/haohaomin/cursor-byok/pull/490) | `74553785` | 高 | 账号变化后作废旧确认，避免对替代账号执行操作。 |
+| [#494](https://github.com/haohaomin/cursor-byok/pull/494) | `d96d2b34` | 高 | 自动刷新按账号的创建记录隔离，新账号不接收旧结果。 |
+| [#499](https://github.com/haohaomin/cursor-byok/pull/499) | `504e1d21` | 高 | 模型提供方从目录消失后，旧插件模型草稿失效。 |
+| [#502](https://github.com/haohaomin/cursor-byok/pull/502) | `10f8e77c` | 高 | 添加方式移除后作废相关 OAuth 授权页面和迟到的结果。 |
+| [#525](https://github.com/haohaomin/cursor-byok/pull/525) | `04deac1c` | 高 | 插件模型目录变化后，已失效的选择不能再提交。 |
+| [#537](https://github.com/haohaomin/cursor-byok/pull/537) | `76987c32` | 高 | 直接操作确认框显示足以区分同名资源组的信息。 |
+| [#538](https://github.com/haohaomin/cursor-byok/pull/538) | `f497b273` | 低 | 资源管理器标题区分同名资源组。 |
+| [#556](https://github.com/haohaomin/cursor-byok/pull/556) | `4ba96aac` | 低 | 资源行控件的无障碍说明包含所属资源。 |
+| [#557](https://github.com/haohaomin/cursor-byok/pull/557) | `9424bd35` | 低 | 资源描述过长时在卡片内换行。 |
+| [#559](https://github.com/haohaomin/cursor-byok/pull/559) | `356e4642` | 中 | 插件模型选项区分同名目标和较长标识。 |
+| [#560](https://github.com/haohaomin/cursor-byok/pull/560) | `0184c8bf` | 低 | 资源操作名称过长时允许换行。 |
+| [#562](https://github.com/haohaomin/cursor-byok/pull/562) | `c55ca76d` | 低 | 对 Unicode 组合形式不同但等价的资源名称返回相同筛选结果。 |
+
+</details>
+
+<details>
+<summary>模型用量、费用与指标说明 · 8 项 · d839f228</summary>
+
+[合并提交 d839f228](https://github.com/haohaomin/cursor-byok/commit/d839f22899022c31ef87aaadc19dfbbbfb6a72aa)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#516](https://github.com/haohaomin/cursor-byok/pull/516) | `1ea9bc3b` | 低 | 区分精确的 0%、100% 和四舍五入后显示的边界值。 |
+| [#543](https://github.com/haohaomin/cursor-byok/pull/543) | `a9729b74` | 中 | 概览用量明细区分同名模型，长标识下首尾仍可到达。 |
+| [#551](https://github.com/haohaomin/cursor-byok/pull/551) | `0a5b6b9a` | 低 | 概览指标变化时同步更新已打开的说明。 |
+| [#565](https://github.com/haohaomin/cursor-byok/pull/565) | `36533cbd` | 中 | 每百万令牌计价时避免中间乘积溢出导致可表示的费用变成无穷大。 |
+| [#576](https://github.com/haohaomin/cursor-byok/pull/576) | `cb32201e` | 低 | 仅查看令牌明细时跳过不需要的单价查询。 |
+| [#583](https://github.com/haohaomin/cursor-byok/pull/583) | `bf309079` | 中 | 费用可表示时，标题的舍入运算不再溢出。 |
+| [#610](https://github.com/haohaomin/cursor-byok/pull/610) | `bdc2298a` | 中 | 用键盘再次激活时可以重新打开概览说明。 |
+| [#616](https://github.com/haohaomin/cursor-byok/pull/616) | `33050544` | 低 | 提升未展开时概览说明图标的对比度。 |
+
+</details>
+
+<details>
+<summary>概览日期、时间范围与日历 · 7 项 · 20606362</summary>
+
+[合并提交 20606362](https://github.com/haohaomin/cursor-byok/commit/206063623500c2fb34e971f648c7fe58b0ed142e)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#483](https://github.com/haohaomin/cursor-byok/pull/483) | `cf0ad3bb` | 中 | 拒绝夏令时跳过的本地时间，包括含小数秒的输入。 |
+| [#564](https://github.com/haohaomin/cursor-byok/pull/564) | `33a77248` | 低 | 提升可用时间范围预设的文字对比度。 |
+| [#571](https://github.com/haohaomin/cursor-byok/pull/571) | `c7ac066a` | 中 | 保留用户输入的四位年份，包括 0000 到 0099。 |
+| [#617](https://github.com/haohaomin/cursor-byok/pull/617) | `4b50f710` | 中 | 在临界窗口宽度下保持概览标题和各语言时间控件可见。 |
+| [#622](https://github.com/haohaomin/cursor-byok/pull/622) | `5d99bc26` | 中 | 拒绝简写日期中会自动进位的无效日历日期。 |
+| [#624](https://github.com/haohaomin/cursor-byok/pull/624) | `c19c2a38` | 中 | 年度日历布局复用已解析的日期。 |
+| [#627](https://github.com/haohaomin/cursor-byok/pull/627) | `aa9b35d7` | 中 | 按顺序填充令牌用量的时间段，避免重复搜索。 |
+
+</details>
+
+<details>
+<summary>概览筛选、重试与用量图表 · 15 项 · 996d1e8b</summary>
+
+[合并提交 996d1e8b](https://github.com/haohaomin/cursor-byok/commit/996d1e8b723ddf2dfd8d90c1b2287c9664f07b14)
+
+| PR | 审查提交 | 风险 | 核对内容 |
+| --- | --- | --- | --- |
+| [#480](https://github.com/haohaomin/cursor-byok/pull/480) | `301c544e` | 中 | 概览按日期和时区区分同名时间段及回拨时的两个时刻。 |
+| [#484](https://github.com/haohaomin/cursor-byok/pull/484) | `739d3d63` | 中 | 再次显示已确认的相对时间范围时保留原端点。 |
+| [#503](https://github.com/haohaomin/cursor-byok/pull/503) | `dad79ba2` | 中 | 概览重试时仅为当前请求恢复焦点。 |
+| [#506](https://github.com/haohaomin/cursor-byok/pull/506) | `3b28bedc` | 中 | 概览重新读取时移除上一次失败的提示和操作。 |
+| [#526](https://github.com/haohaomin/cursor-byok/pull/526) | `6fbe7166` | 中 | 在历史筛选中仍可移除已禁用的模型。 |
+| [#547](https://github.com/haohaomin/cursor-byok/pull/547) | `f23d2e17` | 中 | 历史筛选保留移除已消失插件模型的入口。 |
+| [#555](https://github.com/haohaomin/cursor-byok/pull/555) | `0efd82b6` | 中 | 在概览筛选中分辨同名模型。 |
+| [#570](https://github.com/haohaomin/cursor-byok/pull/570) | `41d44f00` | 中 | 从历史筛选中移除已删除的普通模型。 |
+| [#572](https://github.com/haohaomin/cursor-byok/pull/572) | `cc87729a` | 中 | 时间段对齐后超出可表示的日期范围时给出提示，避免格式化异常。 |
+| [#575](https://github.com/haohaomin/cursor-byok/pull/575) | `7bd4ad44` | 中 | 每日用量数据未变化时保持图表数据引用稳定。 |
+| [#577](https://github.com/haohaomin/cursor-byok/pull/577) | `f9a97589` | 中 | 按输入数据复用概览指标和费用计算结果。 |
+| [#579](https://github.com/haohaomin/cursor-byok/pull/579) | `2001d8fe` | 中 | 手动刷新完成后避免重复读取概览。 |
+| [#581](https://github.com/haohaomin/cursor-byok/pull/581) | `fd40e75a` | 中 | 一次遍历汇总每日令牌用量。 |
+| [#615](https://github.com/haohaomin/cursor-byok/pull/615) | `e650f775` | 低 | 提升浅色主题下日均用量标注的对比度。 |
+| [#618](https://github.com/haohaomin/cursor-byok/pull/618) | `89ed8e6f` | 低 | 说明概览平均值只计入令牌用量非零的时间段。 |
+
+</details>
+
 ## 上游 PR 当前结论
 
-截至 2026-12-30，归档上游 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 有 **41 个开放 PR**，均指向 `main`，无草稿。12 月 29 日，[#433](https://github.com/leookun/cursor-byok/pull/433) 关闭且未合并，现收录在[历史评估版本](#历史评估版本)。41 个开放 PR 的最新提交与 12 月 27 日相同。[Issue 清单](issues.md)单独记录原帖验收进度。下方[本仓库合并记录](#2026-12-27-桌面端合并)中的同号 PR 属于另一个仓库。
+截至 2026-12-30，归档上游 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 有 **41 个开放 PR**，均指向 `main`，无草稿。12 月 29 日，[#433](https://github.com/leookun/cursor-byok/pull/433) 关闭且未合并，现收录在[历史评估版本](#历史评估版本)。41 个开放 PR 的最新提交与 12 月 27 日相同。[Issue 清单](issues.md)单独记录原帖验收进度。[本仓库合并记录](#2026-12-30-本仓库合并)中的同号 PR 属于另一个仓库。
 
 本地已实现或适配 24 项，拆分处理或只采用部分修复 7 项，部分覆盖 6 项，另外 4 项不采用原方案或不整包引入。**部分覆盖的 6 项**还需核对远程窗口（#498）、真实账号的模型和额度（#497、#466、#437）、原网关的压缩重试（#378）及云端跨代理投递（#245）。
 
 - **核对范围**　逐项比对[最新提交的 SHA](#固定版本索引)、目标分支、正文、评论、评审、关联问题、文件差异与检查结果。#460、#424、#423、#421 各有 4 项成功检查，其余 37 项未见针对最新提交的检查结果。上游报告 23 项无冲突、18 项有冲突。
 - **本地差异**　以 `3d942d4d` 单独对每个 PR 的最新提交运行 `git merge-tree`，41 项在本地均有冲突。“变更文件”取自 PR 的目标版本，“本地冲突”是与本分支冲突的路径数，最后一列是 GitHub 对上游主线的判断。#245 按 PR 记录的 `00f52166` 核对为 26 个文件，若对归档主线 `31e9f5cb` 求共同祖先则只剩 22 个。
-- **采用范围**　下表说明本地已实现的功能和原补丁的取舍。验证链接指向本地实现、回归或历史证据。没有逐一构建上游分支，也未合并、推送或发版。多项共用同一插件套件，测试数不能相加。
+- **采用范围**　下表说明本地已实现的功能和原补丁的取舍。验证链接指向本地实现、回归或历史证据。本次未逐一构建或合并这 41 个归档上游分支。多项共用同一插件套件，测试数不能相加。
 - **风险**　按直接采用原补丁的影响分级。31 项高风险涉及账号和授权、网络路由、安装、任务投递或持久化，9 项中风险涉及局部协议及提示词行为，1 项低风险仅涉及翻译。
 - **本轮修复**　[#477、#504、#337 的子代理重发与排队交接](issues.md#本轮修复与验证)涉及上游 #515、#513、#484、#378。围绕 #345 补修了 #55 的目录规则和技能作用域。围绕 #194 补测了隐藏模型下的手动摘要。完整的本地验证范围见 [Issue 清单](issues.md#验证范围)。
 
