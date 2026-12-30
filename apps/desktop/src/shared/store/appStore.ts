@@ -2,6 +2,8 @@ import { useSyncExternalStore } from "react";
 import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginResourceAction, type PluginResourceDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings, type TokenPricingSnapshot } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 import { applyAutomation, automationKey, type AutomationTarget } from "./pluginAutomation";
+import { reconcileAddMethodPresence } from "./pluginAddMethodPresence";
+import { reconcilePluginModelAuthority, type PluginModelAuthorityMap } from "./pluginModelAuthority";
 import { reconcileModelTestScopes, type OrdinaryModelTestScope } from "./modelTestAuthority";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
@@ -59,7 +61,10 @@ export type AppSnapshot = {
   pluginPresence: ReadonlyMap<string, symbol>;
   pendingAutomations: ReadonlyMap<string, symbol>;
   pluginBatches: ReadonlyMap<string, BatchActionTarget[]>;
+  pluginAddMethodPresence: ReadonlyMap<string, number>;
   pluginListRead: PluginListRead;
+  pluginProviderPresence: ReadonlyMap<string, symbol>;
+  pluginModelAuthority: PluginModelAuthorityMap;
 };
 
 const savedTheme = (): ThemeId => {
@@ -114,11 +119,15 @@ let snapshot: AppSnapshot = {
   pluginPresence: new Map(),
   pendingAutomations: new Map(),
   pluginBatches: new Map(),
+  pluginAddMethodPresence: new Map(),
   pluginListRead: { status: "pending", generation: 0, previous: null },
+  pluginProviderPresence: new Map(),
+  pluginModelAuthority: new Map(),
 };
 
 let detailedSaveRevision = 0;
 let pluginRevision = 0;
+let addMethodPresenceSequence = 0;
 let pluginSnapshotRevision = 0;
 let pluginRuntimeReadRevision = 0;
 let publishedPluginRuntimeRead = 0;
@@ -153,9 +162,15 @@ function update(patch: Partial<AppSnapshot>) {
   // Cached routes may miss intermediate successful directory publications.
   // Keep each identity only while the same plugin ID is continuously present.
   // Failed reads do not replace plugins, so these visits remain valid.
-  const pluginPresence = patch.plugins === undefined ? snapshot.pluginPresence
-    : new Map(patch.plugins.map((plugin) => [plugin.id, snapshot.pluginPresence.get(plugin.id) ?? Symbol()] as const));
-  snapshot = { ...snapshot, ...patch, pluginPresence };
+  if (patch.plugins !== undefined) {
+    const plugins = patch.plugins;
+    patch = {
+      ...patch,
+      pluginPresence: new Map(plugins.map(plugin => [plugin.id, snapshot.pluginPresence.get(plugin.id) ?? Symbol()])),
+      pluginAddMethodPresence: reconcileAddMethodPresence(plugins, snapshot.pluginAddMethodPresence, () => ++addMethodPresenceSequence),
+    };
+  }
+  snapshot = { ...snapshot, ...patch };
   listeners.forEach((listener) => listener());
 }
 
@@ -176,6 +191,21 @@ function pluginBatches(plugins: PluginDescriptor[]) {
     batches.set(plugin.id, targets);
   }
   return batches;
+}
+
+export const pluginProviderPresenceKey = (pluginId: string, providerId: string) => JSON.stringify([pluginId, providerId]);
+
+// Reconcile only authoritative accepted directory snapshots. Hidden provider
+// editors can miss a successful absence and subsequent same-ID publication.
+function reconcileProviderPresence(plugins: PluginDescriptor[]) {
+  const next = new Map<string, symbol>();
+  for (const plugin of plugins) {
+    for (const provider of plugin.providers) {
+      const key = pluginProviderPresenceKey(plugin.id, provider.id);
+      next.set(key, next.get(key) ?? snapshot.pluginProviderPresence.get(key) ?? Symbol());
+    }
+  }
+  return next;
 }
 
 function acceptCallsRead(revision: number) {
@@ -411,7 +441,10 @@ export const appStore = {
     try {
       const pluginRuntime = await api.resetPlugins();
       pluginRevision += 1;
-      update({ pluginRuntime, plugins: [], pluginBatches: new Map(), pendingAutomations: new Map() });
+      update({
+        pluginRuntime, plugins: [], pluginBatches: new Map(), pendingAutomations: new Map(),
+        pluginProviderPresence: new Map(), pluginModelAuthority: new Map(),
+      });
       return null;
     } catch (cause) {
       pluginRevision += 1;
@@ -509,7 +542,11 @@ export const appStore = {
     try {
       const plugins = await api.plugins();
       if (revision === pluginRevision && request === pluginSnapshotRevision) {
-        update({ plugins, pluginBatches: pluginBatches(plugins), pluginListRead: { status: "ready" } });
+        update({
+          plugins, pluginBatches: pluginBatches(plugins), pluginListRead: { status: "ready" },
+          pluginProviderPresence: reconcileProviderPresence(plugins),
+          pluginModelAuthority: reconcilePluginModelAuthority(snapshot.pluginModelAuthority, plugins),
+        });
       }
     } catch {
       if (revision === pluginRevision && request === pluginSnapshotRevision) {

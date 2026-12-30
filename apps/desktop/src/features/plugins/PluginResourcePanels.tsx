@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   api,
   packagedDesktop,
@@ -15,7 +15,10 @@ import {
   type PluginResourceView,
 } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
-import { appStore } from "../../shared/store/appStore";
+import { appStore, pluginProviderPresenceKey, useAppStore } from "../../shared/store/appStore";
+import { currentModelChoice, modelAuthorityStamp, pluginModelAuthorityKey, retainCurrentModelChoices,
+  type PluginModelAuthorityMap, type PluginModelChoice } from "../../shared/store/pluginModelAuthority";
+import { pluginAddMethodPresenceKey } from "../../shared/store/pluginAddMethodPresence";
 import { formatMetricCount, formatPercentageValue } from "../../shared/utils/numberFormat";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
@@ -30,6 +33,36 @@ import { resourceKey, useResourceRefresh } from "./useResourceRefresh";
 import styles from "./PluginResourcePanels.module.scss";
 
 const PAGE_SIZE = 10;
+
+// Only the manager's visible group names need disambiguation. Resource types
+// are unique, validated manifest identifiers, not account identities.
+function resourceManagerGroupLabels(resources: readonly PluginResourceDescriptor[], locale: string) {
+  const originals = resources.map(resource => ({
+    type: resource.type,
+    name: pluginText(resource.displayName, locale),
+  }));
+  const normalized = (name: string) => name.normalize("NFKC").replace(/\s+/gu, " ").trim().toLocaleLowerCase(locale);
+  const qualified = new Set<string>();
+  for (;;) {
+    const labels = new Map<string, string>();
+    const peers = new Map<string, string[]>();
+    for (const { type, name } of originals) {
+      const label = qualified.has(type) ? `${name.trim()} (${type})` : name;
+      labels.set(type, label);
+      const key = normalized(label);
+      const matching = peers.get(key) ?? [];
+      matching.push(type);
+      peers.set(key, matching);
+    }
+    const before = qualified.size;
+    // A literal display name can itself equal another group's qualified
+    // label. Repeat until those final collisions are resolved as well.
+    for (const matching of peers.values()) {
+      if (matching.length > 1) for (const type of matching) qualified.add(type);
+    }
+    if (qualified.size === before) return labels;
+  }
+}
 
 export function PluginAddPanel({ plugin, isCurrentVisit, onConfigured }: { plugin: PluginDescriptor; isCurrentVisit: () => boolean; onConfigured: () => void }) {
   return <div className={styles.panel}>
@@ -51,14 +84,20 @@ function ResourceAddSection({ plugin, resource, isCurrentVisit, onConfigured }: 
   onConfigured: () => void;
 }) {
   return <>
-    {resource.add.map((method) => <OAuthMethodCard
-      key={method.id}
-      pluginId={plugin.id}
-      resourceType={resource.type}
-      method={method}
-      isCurrentVisit={isCurrentVisit}
-      onConfigured={onConfigured}
-    />)}
+    {resource.add.map((method) => {
+      const key = pluginAddMethodPresenceKey(plugin.id, resource.type, method.id, method.type);
+      const presence = appStore.getSnapshot().pluginAddMethodPresence.get(key);
+      if (presence === undefined) return null;
+      const isCurrentMethodVisit = () => isCurrentVisit() && appStore.getSnapshot().pluginAddMethodPresence.get(key) === presence;
+      return <OAuthMethodCard
+        key={presence}
+        pluginId={plugin.id}
+        resourceType={resource.type}
+        method={method}
+        isCurrentVisit={isCurrentMethodVisit}
+        onConfigured={onConfigured}
+      />;
+    })}
   </>;
 }
 
@@ -75,7 +114,10 @@ function authorizationApiForVisit(isCurrentVisit: () => boolean) {
       requireVisit();
       return result;
     },
-    pluginOAuthPoll: api.pluginOAuthPoll,
+    pluginOAuthPoll: async (...args: Parameters<typeof api.pluginOAuthPoll>) => {
+      requireVisit();
+      return api.pluginOAuthPoll(...args);
+    },
     copyCursorText: async (text: string) => {
       requireVisit();
       await api.copyCursorText(text);
@@ -112,6 +154,7 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
   const activeSession = useRef<{ id: string; attempted: boolean; opening: boolean } | null>(null);
 
   const copyCode = async (code: string) => {
+    if (!isCurrentVisit()) return;
     const attempt = ++copyAttempt.current;
     window.clearTimeout(copyTimer.current);
     setCopied(false);
@@ -119,14 +162,14 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
     try {
       if (packagedDesktop) await api.copyCursorText(code);
       else await navigator.clipboard.writeText(code);
-      if (stopped.current || copyAttempt.current !== attempt) return;
+      if (!isCurrentVisit() || stopped.current || copyAttempt.current !== attempt) return;
       setCopied(true);
       setCopyStatus("idle");
       copyTimer.current = window.setTimeout(() => {
         if (copyAttempt.current === attempt) setCopied(false);
       }, 2000);
     } catch {
-      if (!stopped.current && copyAttempt.current === attempt) {
+      if (isCurrentVisit() && !stopped.current && copyAttempt.current === attempt) {
         // Native disabled buttons may have dropped focus while the clipboard
         // promise was pending. Do not steal it if the user moved elsewhere.
         restoreManualFocus.current = document.activeElement === document.body || document.activeElement === codeButton.current;
@@ -160,7 +203,8 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
     if (!begun || status !== "polling") return;
     let timer = 0;
     let retired = false;
-    const current = () => !retired && !stopped.current;
+    const liveEffect = () => !retired && !stopped.current;
+    const current = () => liveEffect() && isCurrentVisit();
     const poll = async (intervalMs: number) => {
       if (!current()) return;
       let request = pollRequest.current;
@@ -177,6 +221,8 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
         const result = await request.promise;
         if (!current()) return;
         if (result.status === "pending") {
+          // A successful poll has recovered any previous transport failure.
+          setError(null);
           consume();
           timer = window.setTimeout(() => void poll(result.pollIntervalMs), Math.max(1000, result.pollIntervalMs));
           return;
@@ -189,7 +235,8 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
         }
         if (result.status === "completed") {
           await appStore.refreshPlugins();
-          if (!current()) return;
+          // A confirmed terminal result may itself remove the add method.
+          if (!liveEffect()) return;
           consume();
           if (result.modelSyncError) {
             setStatus("error");
@@ -222,12 +269,13 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
   }, [begun, status]);
 
   const openAuthorization = async (session: PluginOAuthBegin, keepPending = true) => {
+    if (!isCurrentVisit()) return;
     const active = activeSession.current;
     if (!active || active.id !== session.sessionId || active.opening) return;
     active.attempted = true;
     active.opening = true;
     setOpening(true);
-    const current = () => activeSession.current === active;
+    const current = () => isCurrentVisit() && activeSession.current === active;
     try {
       await api.openExternalUrl(session.verificationUrlComplete || session.verificationUrl);
       if (current()) setOpenError(null);
@@ -250,6 +298,7 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
   };
 
   const start = async () => {
+    if (!isCurrentVisit()) return;
     activeSession.current = null;
     setStatus("starting");
     setError(null);
@@ -257,6 +306,7 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
     setOpening(false);
     try {
       const next = await api.pluginOAuthBegin(pluginId, resourceType, method.id);
+      if (!isCurrentVisit()) return;
       const active = { id: next.sessionId, attempted: false, opening: false };
       activeSession.current = active;
       setBegun(next);
@@ -309,13 +359,44 @@ type ResourceActionSelection = {
   action: PluginResourceAction;
 };
 
+function directResourcePreviewGroupLabel(
+  resources: readonly PluginResourceDescriptor[],
+  target: ResourceActionSelection,
+  locale: string,
+): string | null {
+  const comparisonKey = (value: string) =>
+    value.normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase(locale);
+  const accountName = target.item.displayName;
+  const accountKey = comparisonKey(accountName);
+  const actionName = (action: PluginResourceAction) =>
+    pluginText(action.displayName, locale) || t("确认");
+  const actionKey = comparisonKey(actionName(target.action));
+  const peers = resources.filter((resource) =>
+    resource.resources.some((item) => comparisonKey(item.displayName) === accountKey) &&
+    resource.actions.some((action) =>
+      action.target === "resource" && action.destructive &&
+      comparisonKey(actionName(action)) === actionKey));
+  if (peers.length < 2) return null;
+
+  const groupName = (resource: PluginResourceDescriptor) =>
+    pluginText(resource.displayName, locale).replace(/\s+/g, " ").trim() || resource.type;
+  // Qualify all ambiguous peers if their public group names collide. This also
+  // prevents a literal group name ending in another resource type from looking
+  // like the qualified name of that other group.
+  const needsType = new Set(peers.map((resource) => comparisonKey(groupName(resource)))).size !== peers.length;
+  const label = groupName(target.resource);
+  return needsType ? `${label} (${target.resource.type})` : label;
+}
+
 export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const { locale } = useI18n();
+  const resourceGroupLabels = resourceManagerGroupLabels(plugin.resources, locale);
   const [busy, setBusy] = useState<string | null>(null);
   const automaticRefresh = useResourceRefresh(plugin, busy !== null);
   const [error, setError] = useState<string | null>(null);
-  const [modelProviderId, setModelProviderId] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<{ type: string; item: PluginResourceView; focusAnchor: HTMLElement | null } | null>(null);
+  const { pluginModelAuthority, pluginProviderPresence } = useAppStore();
+  const [modelProviderVisit, setModelProviderVisit] = useState<{ id: string; presence: symbol } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ type: string; item: PluginResourceView; focusAnchor: HTMLElement | null; manager: HTMLElement | null } | null>(null);
   const deleteReturnFocus = useRef<HTMLElement | null>(null);
   const [resourceAction, setResourceAction] = useState<{
     resource: PluginResourceDescriptor;
@@ -327,16 +408,30 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const [pendingResourceAction, setPendingResourceAction] = useState<ResourceActionSelection | null>(null);
   const nestedFocus = useRef<{ trigger: HTMLButtonElement; manager: HTMLElement | null } | null>(null);
   const pendingResource = pendingResourceAction && plugin.resources.find((resource) => resource.type === pendingResourceAction.resource.type);
-  const pendingItem = pendingResource && pendingResource.resources.find((item) => item.id === pendingResourceAction?.item.id);
+  const pendingItem = pendingResource && pendingResource.resources.find((item) =>
+    item.id === pendingResourceAction?.item.id && item.createdAtMs === pendingResourceAction?.item.createdAtMs);
   const pendingAction = pendingResource && pendingResource.actions.find((action) =>
     action.id === pendingResourceAction?.action.id && action.target === "resource" && action.destructive);
   const pendingAvailable = Boolean(pendingResource && pendingItem && pendingAction);
+  const pendingDeleteAvailable = Boolean(pendingDelete && plugin.resources.some((resource) =>
+    resource.type === pendingDelete.type && resource.resources.some((item) =>
+      item.id === pendingDelete.item.id && item.createdAtMs === pendingDelete.item.createdAtMs)));
+  const pendingPreviewGroupLabel = pendingResource && pendingItem && pendingAction
+    ? directResourcePreviewGroupLabel(plugin.resources, { resource: pendingResource, item: pendingItem, action: pendingAction }, locale)
+    : null;
   useEffect(() => {
     if (pendingResourceAction && !pendingAvailable) {
       setPendingResourceAction(null);
       setError(t("来源不可用"));
     }
   }, [pendingResourceAction, pendingAvailable]);
+  useEffect(() => {
+    // A submitted deletion still owns its busy state and failure receipt.
+    if (pendingDelete && busy === null && !pendingDeleteAvailable) {
+      setPendingDelete(null);
+      setError((current) => current ?? t("来源不可用"));
+    }
+  }, [pendingDelete, pendingDeleteAvailable, busy]);
 
   const rememberOpener = (trigger: HTMLButtonElement) => {
     nestedFocus.current = { trigger, manager: trigger.closest<HTMLElement>('[role="dialog"]') };
@@ -347,11 +442,13 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
     if (focus.trigger.isConnected && !focus.trigger.disabled && focus.trigger.getClientRects().length) return focus.trigger;
     return focus.manager;
   };
-  const modelProvider = modelProviderId ? plugin.providers.find((provider) => provider.id === modelProviderId) ?? null : null;
+  const modelProvider = modelProviderVisit &&
+    pluginProviderPresence.get(pluginProviderPresenceKey(plugin.id, modelProviderVisit.id)) === modelProviderVisit.presence
+    ? plugin.providers.find((provider) => provider.id === modelProviderVisit.id) ?? null : null;
   useEffect(() => {
-    // A removed provider ends this editor session, even if its ID later returns.
-    if (modelProviderId !== null && !modelProvider) setModelProviderId(null);
-  }, [modelProvider, modelProviderId]);
+    // Observe accepted absence even when the hidden Settings panel missed it.
+    if (modelProviderVisit && !modelProvider) setModelProviderVisit((current) => current === modelProviderVisit ? null : current);
+  }, [modelProvider, modelProviderVisit]);
 
   const run = async (key: string, task: () => Promise<void>) => {
     setBusy(key);
@@ -410,7 +507,9 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   };
 
   const currentResource = plugin.resources.find((resource) => resource.type === resourceAction?.resource.type);
-  const currentItem = currentResource?.resources.find((item) => item.id === resourceAction?.item.id);
+  // A card report belongs to the account generation that produced it.
+  const currentItem = currentResource?.resources.find((item) =>
+    item.id === resourceAction?.item.id && item.createdAtMs === resourceAction?.item.createdAtMs);
   const cardActions = currentResource && currentItem
     ? currentResource.actions.filter((action) => action.target === "card") : [];
 
@@ -421,9 +520,12 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       busy={busy !== null}
       syncing={busy === `sync:${provider.id}`}
       onManageModels={(trigger) => {
+        const key = pluginProviderPresenceKey(plugin.id, provider.id);
+        const presence = pluginProviderPresence.get(key);
+        if (!presence || appStore.getSnapshot().pluginProviderPresence.get(key) !== presence) return;
         rememberOpener(trigger);
         setError(null);
-        setModelProviderId(provider.id);
+        setModelProviderVisit({ id: provider.id, presence });
       }}
       onSync={() => void run(`sync:${provider.id}`, async () => {
         await api.syncPluginModels(plugin.id, provider.id);
@@ -433,6 +535,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       key={resource.type}
       pluginId={plugin.id}
       resource={resource}
+      groupLabel={resourceGroupLabels.get(resource.type) ?? pluginText(resource.displayName, locale)}
       busy={busy !== null}
       refreshing={automaticRefresh.pending}
       onAction={(item, action, trigger) => openResourceAction(resource, item, action, trigger)}
@@ -446,11 +549,12 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
         await api.setPluginResourceAutoSwitch(plugin.id, resource.type, enabled);
       })}
       onRefresh={(item) => void run(`refresh:${item.id}`, async () => {
-        await automaticRefresh.refresh(resource.type, item.id);
+        await automaticRefresh.refresh(resource.type, item.id, item.createdAtMs);
       })}
       onDelete={(item, trigger, focusAnchor) => {
+        setError(null);
         deleteReturnFocus.current = trigger;
-        setPendingDelete({ type: resource.type, item, focusAnchor });
+        setPendingDelete({ type: resource.type, item, focusAnchor, manager: trigger.closest<HTMLElement>('[role="dialog"]') });
       }}
     />)}
     {automaticRefresh.errors.map(([key, message]) => <span key={key} className={styles.error} role="alert">{message}</span>)}
@@ -458,40 +562,71 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
     {pendingDelete && <DestructiveConfirm open title={t("删除账号")} busy={busy !== null}
       returnFocus={() => {
         const target = deleteReturnFocus.current;
-        return target?.isConnected && !target.matches(":disabled") ? target : pendingDelete.focusAnchor;
+        if (target?.isConnected && !target.matches(":disabled") && target.getClientRects().length) return target;
+        if (pendingDelete.focusAnchor?.isConnected && pendingDelete.focusAnchor.getClientRects().length) return pendingDelete.focusAnchor;
+        return pendingDelete.manager;
       }}
       confirmLabel={t("删除")} onCancel={() => setPendingDelete(null)}
-      onConfirm={() => void run(`delete:${pendingDelete.item.id}`, async () => {
-        await api.deletePluginResource(plugin.id, pendingDelete.type, pendingDelete.item.id);
-        // The row's trigger will be removed by the confirmed snapshot, so
-        // return to its persistent resource-list label rather than the body.
-        deleteReturnFocus.current = pendingDelete.focusAnchor;
-        setPendingDelete(null);
-      })}>
+      onConfirm={() => {
+        if (busy !== null) return;
+        const latestResource = appStore.getSnapshot().plugins.find((candidate) => candidate.id === plugin.id)
+          ?.resources.find((resource) => resource.type === pendingDelete.type);
+        const latestItem = latestResource?.resources.find((item) =>
+          item.id === pendingDelete.item.id && item.createdAtMs === pendingDelete.item.createdAtMs);
+        if (!latestResource || !latestItem) {
+          setPendingDelete(null);
+          setError((current) => current ?? t("来源不可用"));
+          return;
+        }
+        void run(`delete:${latestItem.id}`, async () => {
+          await api.deletePluginResource(plugin.id, latestResource.type, latestItem.id);
+          // The row's trigger will be removed by the confirmed snapshot, so
+          // return to its persistent resource-list label rather than the body.
+          deleteReturnFocus.current = pendingDelete.focusAnchor;
+          setPendingDelete(null);
+        });
+      }}>
       <p>{t("确定删除 {name} 吗？删除当前账号后，将选择第一个剩余账号。", { name: pendingDelete.item.displayName })}</p>
       {error && <span className={styles.error} role="alert">{error}</span>}
     </DestructiveConfirm>}
     {modelProvider && <ModelManagementModal
       key={modelProvider.id}
+      pluginId={plugin.id}
       provider={modelProvider}
+      authority={pluginModelAuthority}
       returnFocus={restoreNestedFocus}
       busy={busy !== null}
       error={error}
-      onClose={() => setModelProviderId(null)}
-      onSubmit={(enabledByModel) => void run("models", async () => {
-        try {
-          for (const model of modelProvider.models) {
-            const enabled = enabledByModel.get(model.id) ?? model.enabled;
-            if (model.enabled !== enabled) await api.setPluginModelEnabled(plugin.id, modelProvider.id, model.modelId, enabled);
-          }
-        } catch (cause) {
-          // Model writes are individual operations. Even if a later one
-          // fails, re-read the authority so already confirmed choices stop
-          // being pending and retry sends only remaining differences.
-          try { await appStore.refreshPlugins(); }
-          finally { throw cause; }
+      onClose={() => setModelProviderVisit((current) => current === modelProviderVisit ? null : current)}
+      onSubmit={(enabledByModel) => {
+        const key = pluginProviderPresenceKey(plugin.id, modelProvider.id);
+        if (!modelProviderVisit || appStore.getSnapshot().pluginProviderPresence.get(key) !== modelProviderVisit.presence) {
+          setModelProviderVisit((current) => current === modelProviderVisit ? null : current);
+          return;
         }
-      })}
+        void run("models", async () => {
+          try {
+            // The provider can be replaced while an earlier write is pending.
+            // Only send choices that still belong to this provider and model.
+            for (const { id } of modelProvider.models) {
+              const latest = appStore.getSnapshot();
+              if (latest.pluginProviderPresence.get(key) !== modelProviderVisit.presence) break;
+              const provider = latest.plugins.find(p => p.id === plugin.id)?.providers.find(p => p.id === modelProvider.id);
+              if (!provider) break;
+              const model = provider.models.find(m => m.id === id);
+              if (!model) continue;
+              const choice = currentModelChoice(plugin.id, provider.id, model, latest.pluginModelAuthority, enabledByModel);
+              if (choice) await api.setPluginModelEnabled(plugin.id, provider.id, model.modelId, choice.enabled);
+            }
+          } catch (cause) {
+            // Model writes are individual operations. Even if a later one
+            // fails, re-read the authority so already confirmed choices stop
+            // being pending and retry sends only remaining differences.
+            try { await appStore.refreshPlugins(); }
+            finally { throw cause; }
+          }
+        });
+      }}
     />}
     {pendingResourceAction && <DestructiveConfirm
       open
@@ -501,14 +636,21 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       onCancel={() => setPendingResourceAction(null)}
       onConfirm={() => {
         setPendingResourceAction(null);
-        if (pendingResource && pendingItem && pendingAction && busy === null) {
-          showResourceAction({ resource: pendingResource, item: pendingItem, action: pendingAction });
+        const latestResource = appStore.getSnapshot().plugins.find((candidate) => candidate.id === plugin.id)
+          ?.resources.find((resource) => resource.type === pendingResourceAction.resource.type);
+        const latestItem = latestResource?.resources.find((item) =>
+          item.id === pendingResourceAction.item.id && item.createdAtMs === pendingResourceAction.item.createdAtMs);
+        const latestAction = latestResource?.actions.find((action) =>
+          action.id === pendingResourceAction.action.id && action.target === "resource" && action.destructive);
+        if (latestResource && latestItem && latestAction && busy === null) {
+          showResourceAction({ resource: latestResource, item: latestItem, action: latestAction });
         } else {
           setError(t("来源不可用"));
         }
       }}
     >
       <p>{t("确认对 {name} 执行此操作？此操作可能无法撤销。", { name: (pendingItem ?? pendingResourceAction.item).displayName })}</p>
+      {pendingPreviewGroupLabel && <p><strong>{pendingPreviewGroupLabel}</strong></p>}
       {(pendingAction ?? pendingResourceAction.action).description && <p>{pluginText((pendingAction ?? pendingResourceAction.action).description, locale)}</p>}
     </DestructiveConfirm>}
     {resourceAction && <ResourceActionModal
@@ -520,17 +662,54 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       returnFocus={restoreNestedFocus}
       onClose={() => setResourceAction(null)}
       onCardAction={(action, card) => {
-        const latestAction = cardActions.find((candidate) =>
-          candidate.id === action.id && candidate.destructive === action.destructive);
+        const latestPlugin = appStore.getSnapshot().plugins.find((candidate) => candidate.id === plugin.id);
+        const latestResource = latestPlugin?.resources.find((candidate) => candidate.type === resourceAction.resource.type);
+        const latestItem = latestResource?.resources.find((item) =>
+          item.id === resourceAction.item.id && item.createdAtMs === resourceAction.item.createdAtMs);
+        const latestAction = latestResource?.actions.find((candidate) =>
+          candidate.target === "card" && candidate.id === action.id && candidate.destructive === action.destructive);
         const latestCard = resourceActionResult?.cards.find((candidate) => candidate.id === card.id && candidate.status === "available");
-        if (!currentResource || !currentItem || !latestAction || !latestCard) {
+        if (!latestResource || !latestItem || !latestAction || !latestCard) {
           setResourceActionError(t("来源不可用"));
           return;
         }
-        void executeResourceAction({ resource: currentResource, item: currentItem }, latestAction, { cardId: latestCard.id });
+        void executeResourceAction({ resource: latestResource, item: latestItem }, latestAction, { cardId: latestCard.id });
       }}
     />}
   </div>;
+}
+
+function modelRowIdentities(models: PluginProviderDescriptor["models"]) {
+  const labelKey = (label: string) => label.normalize("NFKC").replace(/\s+/gu, " ").trim();
+  const counts = new Map<string, number>();
+  for (const model of models) {
+    const key = labelKey(model.displayName);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  // Existing names own their text, including literal names that already
+  // contain a model identifier. Never add an indistinguishable switch name.
+  const occupied = new Set(models.map(model => labelKey(model.displayName)));
+  const identities = new Map<string, { qualifier: string; label: string }>();
+  models.forEach((model, index) => {
+    if (counts.get(labelKey(model.displayName)) === 1) return;
+    // Only use the public catalogue modelId, not the canonical internal id
+    // or connection metadata. For unusually shaped values show position.
+    const id = model.modelId.trim();
+    const key = labelKey(id);
+    const readable = /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,127}$/u.test(id) &&
+      !/^[0-9a-f]{16,}$/i.test(key) &&
+      !/^(?:www\.|sk[-_]|pk[-_]|rk[-_]|ak[-_]|gh[pousr]_|xox[baprs][-_]|api[-_]?key[-_.]|token[-_.]|secret[-_.]|bearer[-_.]|AIza|ya29\.|eyJ)/i.test(key);
+    const base = readable ? id : "#" + (index + 1);
+    let qualifier = base;
+    let label = model.displayName + " · " + qualifier;
+    for (let suffix = 1; occupied.has(labelKey(label)); suffix++) {
+      qualifier = base + " · #" + suffix;
+      label = model.displayName + " · " + qualifier;
+    }
+    occupied.add(labelKey(label));
+    identities.set(model.id, { qualifier, label });
+  });
+  return identities;
 }
 
 function ProviderRow({ provider, busy, syncing, onManageModels, onSync }: {
@@ -561,34 +740,39 @@ function ProviderRow({ provider, busy, syncing, onManageModels, onSync }: {
   </Card>;
 }
 
-function ModelManagementModal({ provider, busy, error, returnFocus, onClose, onSubmit }: {
+function ModelManagementModal({ pluginId, provider, authority, busy, error, returnFocus, onClose, onSubmit }: {
   returnFocus: () => HTMLElement | null;
+  pluginId: string;
   provider: PluginProviderDescriptor;
+  authority: PluginModelAuthorityMap;
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onSubmit: (enabledByModel: ReadonlyMap<string, boolean>) => void;
+  onSubmit: (enabledByModel: ReadonlyMap<string, PluginModelChoice>) => void;
 }) {
   const { locale } = useI18n();
-  const [enabledByModel, setEnabledByModel] = useState(() => new Map<string, boolean>());
+  const [enabledByModel, setEnabledByModel] = useState<ReadonlyMap<string, PluginModelChoice>>(() => new Map());
 
   useEffect(() => {
-    // Polls replace the catalogue even if contents are identical. Keep only
-    // unconfirmed choices for models still in this provider.
-    setEnabledByModel((current) => {
-      const pending = new Map<string, boolean>();
-      for (const model of provider.models) {
-        const draft = current.get(model.id);
-        if (draft !== undefined && draft !== model.enabled) pending.set(model.id, draft);
-      }
-      return pending.size === current.size ? current : pending;
-    });
-  }, [provider.models]);
+    // An accepted authority stamp also records transitions missed by hidden
+    // Activity. Render and dispatch independently validate surviving choices.
+    setEnabledByModel(current => retainCurrentModelChoices(pluginId, provider.id, provider.models, authority, current));
+  }, [pluginId, provider.id, provider.models, authority]);
 
   const setAll = (enabled: boolean) => {
-    setEnabledByModel(new Map(provider.models.flatMap((model) =>
-      model.enabled === enabled ? [] : [[model.id, enabled] as const])));
+    const latest = appStore.getSnapshot().pluginModelAuthority;
+    const next = new Map<string, PluginModelChoice>();
+    for (const model of provider.models) {
+      const stamp = modelAuthorityStamp(pluginId, provider.id, model, authority);
+      const key = pluginModelAuthorityKey(pluginId, provider.id, model.id);
+      if (stamp && latest.get(key)?.token === stamp.token && enabled !== stamp.enabled) {
+        next.set(model.id, { enabled, token: stamp.token });
+      }
+    }
+    setEnabledByModel(next);
   };
+
+  const identities = modelRowIdentities(provider.models);
 
   return <Modal unmountOnHide
     fullHeight
@@ -612,18 +796,24 @@ function ModelManagementModal({ provider, busy, error, returnFocus, onClose, onS
           {provider.models.map((model) => <tr key={model.id}>
             <td><div className={styles.modelName}>
               <strong>{model.displayName}</strong>
+              {identities.has(model.id) && <span className={styles.modelQualifier}>{identities.get(model.id)?.qualifier}</span>}
               {model.description && <span>{model.description}</span>}
             </div></td>
             <td><Switch
-              checked={enabledByModel.get(model.id) ?? model.enabled}
+              checked={currentModelChoice(pluginId, provider.id, model, authority, enabledByModel)?.enabled ?? model.enabled}
               disabled={busy}
-              label={t("启用 {model}", { model: model.displayName })}
-              onChange={(enabled) => setEnabledByModel((current) => {
-                const next = new Map(current);
-                if (enabled === model.enabled) next.delete(model.id);
-                else next.set(model.id, enabled);
-                return next;
-              })}
+              label={t("启用 {model}", { model: identities.get(model.id)?.label ?? model.displayName })}
+              onChange={(enabled) => {
+                const stamp = modelAuthorityStamp(pluginId, provider.id, model, authority);
+                const key = pluginModelAuthorityKey(pluginId, provider.id, model.id);
+                if (!stamp || appStore.getSnapshot().pluginModelAuthority.get(key)?.token !== stamp.token) return;
+                setEnabledByModel((current) => {
+                  const next = new Map(current);
+                  if (enabled === stamp.enabled) next.delete(model.id);
+                  else next.set(model.id, { enabled, token: stamp.token });
+                  return next;
+                });
+              }}
             /></td>
           </tr>)}
         </tbody>
@@ -633,8 +823,9 @@ function ModelManagementModal({ provider, busy, error, returnFocus, onClose, onS
   </Modal>;
 }
 
-function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnabledChange, onSelect, onAutoSwitchChange, onRefresh, onDelete }: {
+function ResourceList({ pluginId, resource, groupLabel, busy, refreshing, onAction, onEnabledChange, onSelect, onAutoSwitchChange, onRefresh, onDelete }: {
   resource: PluginResourceDescriptor;
+  groupLabel: string;
   pluginId: string;
   busy: boolean;
   refreshing: string | null;
@@ -645,15 +836,17 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
   onRefresh: (item: PluginResourceView) => void;
   onDelete: (item: PluginResourceView, trigger: HTMLButtonElement, focusAnchor: HTMLElement | null) => void;
 }) {
-  const { locale } = useI18n();
   const labelId = useId();
   const labelRef = useRef<HTMLDivElement>(null);
+  const pageIndicator = useRef<HTMLSpanElement>(null);
+  const focusAfterPage = useRef<{ page: number; trigger: HTMLButtonElement } | null>(null);
   const [query, setQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [page, setPage] = useState(1);
-  const queryText = query.trim().toLowerCase();
+  // Canonically equivalent public names should match regardless of how they were entered.
+  const queryText = query.trim().normalize("NFC").toLowerCase();
   const filtered = useMemo(
-    () => resource.resources.filter((item) => item.displayName.toLowerCase().includes(queryText)),
+    () => resource.resources.filter((item) => item.displayName.normalize("NFC").toLowerCase().includes(queryText)),
     [resource.resources, queryText],
   );
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -664,13 +857,27 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
   useEffect(() => {
     setPage((current) => Math.min(current, pageCount));
   }, [pageCount]);
+  useLayoutEffect(() => {
+    const pending = focusAfterPage.current;
+    focusAfterPage.current = null;
+    if (!pending || pending.page !== visiblePage || !pending.trigger.disabled) return;
+    const active = document.activeElement;
+    if (active !== pending.trigger && active !== document.body) return;
+    const indicator = pageIndicator.current;
+    if (indicator?.getClientRects().length) indicator.focus({ preventScroll: true });
+  }, [visiblePage, pageCount]);
 
-  const movePage = (step: -1 | 1) => {
+  const movePage = (event: MouseEvent<HTMLButtonElement>, step: -1 | 1) => {
+    const target = Math.min(pageCount, Math.max(1, visiblePage + step));
+    // A keyboard-activated boundary button disables itself. Keep the reader in the pager.
+    focusAfterPage.current = event.detail === 0 && document.activeElement === event.currentTarget
+      && target !== visiblePage && (step === -1 ? target === 1 : target === pageCount)
+      ? { page: target, trigger: event.currentTarget } : null;
     setPage((current) => Math.min(pageCount, Math.max(1, Math.min(current, pageCount) + step)));
   };
 
   return <div role="group" aria-labelledby={labelId} className={fieldStyles.field}>
-    <div id={labelId} ref={labelRef} tabIndex={-1} className={fieldStyles.label}>{pluginText(resource.displayName, locale)}</div>
+    <div id={labelId} ref={labelRef} tabIndex={-1} className={fieldStyles.label}>{groupLabel}</div>
     <div className={styles.resourceSection}>
       {resource.selection && <div className={styles.selectionControl}>
         <label className={styles.toolbar}>
@@ -709,9 +916,9 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
         }</span>}
       </div>
       {pageCount > 1 && <div className={styles.pagination}>
-        <Button size="small" disabled={visiblePage <= 1} onClick={() => movePage(-1)}>{t("上一页")}</Button>
-        <span>{t("第 {page} / {total} 页", { page: visiblePage, total: pageCount })}</span>
-        <Button size="small" disabled={visiblePage >= pageCount} onClick={() => movePage(1)}>{t("下一页")}</Button>
+        <Button size="small" disabled={visiblePage <= 1} onClick={(event) => movePage(event, -1)}>{t("上一页")}</Button>
+        <span ref={pageIndicator} tabIndex={-1}>{t("第 {page} / {total} 页", { page: visiblePage, total: pageCount })}</span>
+        <Button size="small" disabled={visiblePage >= pageCount} onClick={(event) => movePage(event, 1)}>{t("下一页")}</Button>
       </div>}
     </div>
   </div>;
@@ -734,9 +941,10 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
   onDelete: (trigger: HTMLButtonElement) => void;
 }) {
   const { locale } = useI18n();
+  const rowTitleId = useId();
   return <Card className={styles.resourceRow}>
     <div>
-      <strong>{item.displayName}</strong>
+      <strong id={rowTitleId}>{item.displayName}</strong>
       {item.description && <span>{pluginText(item.description, locale)}</span>}
       {item.metrics.map((metric) => <div key={metric.id} className={styles.resourceMetric}>
         <span>{metric.unit === "percent"
@@ -757,9 +965,9 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
       {!item.enabled && <span>{t("已停用")}</span>}
       {(item.enabled || item.state.status !== "ready") && <StateBadge state={item.state} />}
       <Switch checked={item.enabled} disabled={disabled} label={t("启用 {name}", { name: item.displayName })} onChange={onEnabledChange} />
-      {actions.map((action) => <Button key={action.id} size="small" disabled={disabled} onClick={(event) => onAction(action, event.currentTarget)}>{pluginText(action.displayName, locale)}</Button>)}
+      {actions.map((action) => <Button key={action.id} className={styles.resourceAction} size="small" disabled={disabled} onClick={(event) => onAction(action, event.currentTarget)}>{pluginText(action.displayName, locale)}</Button>)}
       {canRefresh && <Button size="small" disabled={disabled} aria-busy={refreshing} onClick={onRefresh}>{refreshing ? t("正在刷新…") : t("刷新")}</Button>}
-      <Button size="small" disabled={disabled} onClick={(event) => onDelete(event.currentTarget)}>{t("删除")}</Button>
+      <Button size="small" disabled={disabled} aria-describedby={rowTitleId} onClick={(event) => onDelete(event.currentTarget)}>{t("删除")}</Button>
     </div>
   </Card>;
 }

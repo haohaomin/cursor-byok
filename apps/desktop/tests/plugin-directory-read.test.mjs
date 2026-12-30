@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { Children, Fragment, createElement, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { transformWithOxc } from "vite";
+import { reconcilePluginModelAuthority } from "../src/shared/store/pluginModelAuthority.ts";
 import { reconcileModelTestScopes } from "../src/shared/store/modelTestAuthority.ts";
 
 async function load(path, result) {
@@ -18,6 +19,7 @@ async function load(path, result) {
 const loadStore = await load("shared/store/appStore.ts",
   "({appStore, pluginListStatus: typeof pluginListStatus === 'function' ? pluginListStatus : undefined})");
 const loadPage = await load("features/plugins/PluginManagementPage.tsx", "PluginManagementPage");
+const reconcileAddMethodPresence = (await load("shared/store/pluginAddMethodPresence.ts", "reconcileAddMethodPresence"))({});
 const Button = (await load("shared/ui/Button.tsx", "Button"))({ controls: {} });
 const skip = () => null;
 const stop = () => assert.fail("unexpected non-read operation");
@@ -50,7 +52,10 @@ function setup({ runtime = ready } = {}) {
     assert(Object.hasOwn(o,key), "non-read API access forbidden: " + String(key));
     return o[key];
   } });
-  const { appStore, pluginListStatus } = loadStore({ api, t, useSyncExternalStore, isThemeId: () => false, applyTheme: stop, reconcileModelTestScopes });
+  const { appStore, pluginListStatus } = loadStore({
+    api, t, useSyncExternalStore, isThemeId: () => false, applyTheme: stop,
+    reconcileAddMethodPresence, reconcilePluginModelAuthority, reconcileModelTestScopes,
+  });
   current = appStore;
   const Page = loadPage({
     t, styles: css, api, appStore, pluginListStatus, pluginText: stop,

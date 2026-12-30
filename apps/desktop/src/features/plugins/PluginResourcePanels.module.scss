@@ -155,6 +155,10 @@
     gap: 3px;
   }
 
+  .modelQualifier {
+    overflow-wrap: anywhere;
+  }
+
   td span {
     color: var(--vscode-descriptionForeground);
     font-size: type.$font-size-xs;
@@ -209,7 +213,16 @@
   }
 }
 
-.resourceRow > div:first-child > strong {
+.resourceRow .resourceAction {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.resourceRow > div:first-child > strong,
+.resourceRow > div:first-child > span {
   overflow-wrap: anywhere;
 }
 
