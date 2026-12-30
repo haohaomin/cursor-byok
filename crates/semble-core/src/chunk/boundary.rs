@@ -6,7 +6,10 @@ pub struct ChunkBoundary {
     pub end: usize,
 }
 
-pub(crate) fn merge_adjacent(boundaries: Vec<ChunkBoundary>, desired: usize) -> Vec<ChunkBoundary> {
+pub(crate) fn merge_adjacent(
+    boundaries: impl IntoIterator<Item = ChunkBoundary>,
+    desired: usize,
+) -> Vec<ChunkBoundary> {
     let mut input = boundaries.into_iter();
     let Some(mut current) = input.next() else {
         return Vec::new();

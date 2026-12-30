@@ -416,6 +416,85 @@ mod tests {
     }
 
     #[test]
+    fn legacy_tsx_chunk_snapshot_rebuilds_before_reusing_current_vectors() {
+        let source = concat!(
+            "export function Card(props: { title: string; items: string[] }) {\n",
+            "  return (\n",
+            "    <section className=\"summary\">\n",
+            "      <h1>{props.title}</h1>\n",
+            "      <ul>{props.items.map(item => <li key={item}>{item}</li>)}</ul>\n",
+            "    </section>\n",
+            "  );\n",
+            "}\n",
+            "export const localValue: number = 7;\n",
+        );
+        let file = |path: &str| SnapshotFile {
+            relative_path: path.into(),
+            bytes: source.as_bytes().to_vec(),
+        };
+        let project = |snapshot: &IndexSnapshot| {
+            snapshot.files[0]
+                .chunks
+                .iter()
+                .map(|chunk| {
+                    (
+                        chunk.file_path.clone(),
+                        chunk.start_line,
+                        chunk.end_line,
+                        chunk.language.clone(),
+                        chunk.content.clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let cache = tempfile::tempdir().unwrap();
+        let mut discriminating = 0;
+        for desired in [24, 48, 72, 96, 128] {
+            let mut config = SembleConfig::new(cache.path());
+            config.desired_chunk_bytes = desired;
+            let embedder = Arc::new(CountingEmbedder(AtomicUsize::new(0)));
+            let repository = IndexRepository::new(config, embedder.clone());
+            // The former TSX path used the unchanged plain TypeScript grammar.
+            let mut legacy = repository
+                .prepare_snapshot(&[file("src/Card.ts")], None)
+                .unwrap();
+            legacy.files[0].path = "src/Card.tsx".into();
+            for chunk in &mut legacy.files[0].chunks {
+                chunk.file_path = "src/Card.tsx".into();
+            }
+            legacy.validate().unwrap();
+            let files = [file("src/Card.tsx")];
+            let fresh = repository.prepare_snapshot(&files, None).unwrap();
+            assert_eq!(legacy.files[0].stamp, fresh.files[0].stamp);
+            if project(&legacy) == project(&fresh) {
+                continue;
+            }
+            discriminating += 1;
+            legacy.format_version = 8;
+            let legacy_current = repository.snapshot_is_current(&legacy);
+            let count = embedder.0.load(Ordering::SeqCst);
+            let migrated = repository.prepare_snapshot(&files, Some(legacy)).unwrap();
+            let delta = embedder.0.load(Ordering::SeqCst) - count;
+            assert_eq!(
+                project(&migrated),
+                project(&fresh),
+                "legacy_current={legacy_current}, reencoded={delta}, desired={desired}"
+            );
+            assert!(!legacy_current);
+            assert!(delta > 0);
+            assert_eq!(migrated.format_version, INDEX_FORMAT_VERSION);
+            let count = embedder.0.load(Ordering::SeqCst);
+            let reused = repository.prepare_snapshot(&files, Some(migrated)).unwrap();
+            assert_eq!(project(&reused), project(&fresh));
+            assert_eq!(embedder.0.load(Ordering::SeqCst), count);
+        }
+        assert!(
+            discriminating > 0,
+            "fixture must distinguish actual old/plain and fresh/TSX grammar chunks"
+        );
+    }
+
+    #[test]
     fn uploaded_snapshots_reuse_only_matching_source_and_valid_model() {
         let cache = tempfile::tempdir().unwrap();
         let embedder = Arc::new(CountingEmbedder(AtomicUsize::new(0)));
