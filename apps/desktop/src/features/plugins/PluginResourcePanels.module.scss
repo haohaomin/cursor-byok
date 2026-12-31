@@ -28,7 +28,7 @@
   gap: 10px;
   padding: 16px;
 
-  > span {
+  > :where(span) {
     color: var(--vscode-descriptionForeground);
     font-size: type.$font-size-xs;
   }
