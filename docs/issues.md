@@ -33,7 +33,7 @@
 | [#633](https://github.com/haohaomin/cursor-byok/issues/633) 多任务报错 | 修复新建和分叉任务缺少角色、结束后空选项用量统计触发重试、停止和重试后预览卡未结束。见[多任务联调](history/issues/2026-12-31-issue633-637-check.md#多任务启动失败)。 | 截图中 `xm-5000-1017` 的“四次失败”缺同次请求记录。需原渠道响应和原生窗口复测。 |
 | [#634](https://github.com/haohaomin/cursor-byok/issues/634) 日志字段含颜色码 | 采用 [#636](https://github.com/haohaomin/cursor-byok/pull/636) 并补充[实际按日轮转日志的测试](../apps/desktop/src-tauri/src/startup/log_fields.rs)。macOS 和 Windows 各通过 7 项启动与日志测试，文件字段可检索，控制台保留颜色。 | 既有日志不重写。需核对原便携版环境新生成的文件。 |
 | [#635](https://github.com/haohaomin/cursor-byok/issues/635) 会话和检查点占用 | 新增[手动预览与确认](history/issues/2027-01-01-issue635-fix.md)。[Windows 11 调试服务](history/issues/2027-01-01-issue635-fix.md#windows-11-合成库)清理合成库后，主库从 893,968,384 字节缩至 458,752 字节，重启复查为空。支持异常退出后清理，仍在运行、归属未知和预览后发生写入时拒绝。 | Windows 11 便携版及原库副本。确认会删除全部 BYOK 本地会话，未启用自动清理或单会话删除。 |
-| [#637](https://github.com/haohaomin/cursor-byok/issues/637) 增加模型渠道 | 补充 [MiniMax 两地区、BigModel、Z.AI、Gemini Flash Lite、Cline 和 SenseNova](history/issues/2027-01-01-issue637-check.md)。修复切换预设残留的请求头、输出限制及 Chat 错误分片误派发工具。 | 真实供应商账号和可用额度待验。未接入第三方客户端登录、签到或积分。 |
+| [#637](https://github.com/haohaomin/cursor-byok/issues/637) 增加模型渠道 | 补充 [MiniMax 两地区、BigModel、Z.AI、Gemini Flash Lite、Cline 和 SenseNova](history/issues/2027-01-01-issue637-check.md)。修复切换预设残留的请求头、输出限制及 Chat 错误分片误派发工具。桌面持久化夹具已完成 Z.AI 保存、清单回读和字段核对。 | 真实供应商账号和可用额度待验。未接入第三方客户端登录、签到或积分。 |
 
 本轮从同一基线的[独立分支](history/issues/2026-12-31-issue633-637-check.md)选取多任务、日志、Windows 插件清理、模型预设、协议修复和数据库索引。保留当前工作树的清理接口、一次性票据、不可撤销勾选和内容字节估算。本轮 [Windows 定向测试](#本轮-windows-验证)分批统计，历史分支的真实模型和全仓测试未计入。
 
