@@ -29,7 +29,7 @@
 
 | 问题 | 当前结果 | 仍需核对 |
 | --- | --- | --- |
-| [#632](https://github.com/haohaomin/cursor-byok/issues/632) 设备码过早消失 | 本地采用 [#639](https://github.com/haohaomin/cursor-byok/pull/639)，内置 Codex 插件 0.1.17 能识别本次报告的等待状态。已在临时目录验证从 0.1.16 更新，重启没有再次覆盖。另采用 [#638](https://github.com/haohaomin/cursor-byok/pull/638) 修正登录状态颜色。 | Windows 10 浏览器授权、回调和登录后的模型列表。 |
+| [#632](https://github.com/haohaomin/cursor-byok/issues/632) 设备码过早消失 | 本地采用 [#639](https://github.com/haohaomin/cursor-byok/pull/639)，内置 Codex 插件 0.1.17 能识别本次报告的等待状态。另补充 [`expires_at` 和过期码](history/issues/2027-01-01-issue632-fix.md)，五个内置插件共 281 项 Deno 测试通过。已在临时目录验证从 0.1.16 更新，重启没有再次覆盖。另采用 [#638](https://github.com/haohaomin/cursor-byok/pull/638) 修正登录状态颜色。 | Windows 10 浏览器授权、回调和登录后的模型列表。 |
 | [#633](https://github.com/haohaomin/cursor-byok/issues/633) 多任务报错 | 修复新建和分叉任务缺少角色、结束后空选项用量统计触发重试、停止和重试后预览卡未结束。见[多任务联调](history/issues/2026-12-31-issue633-637-check.md#多任务启动失败)。 | 截图中 `xm-5000-1017` 的“四次失败”缺同次请求记录。需原渠道响应和原生窗口复测。 |
 | [#634](https://github.com/haohaomin/cursor-byok/issues/634) 日志字段含颜色码 | 采用 [#636](https://github.com/haohaomin/cursor-byok/pull/636) 并补充[实际按日轮转日志的测试](../apps/desktop/src-tauri/src/startup/log_fields.rs)。macOS 和 Windows 各通过 7 项启动与日志测试，文件字段可检索，控制台保留颜色。 | 既有日志不重写。需核对原便携版环境新生成的文件。 |
 | [#635](https://github.com/haohaomin/cursor-byok/issues/635) 会话和检查点占用 | 新增[手动预览与确认](history/issues/2027-01-01-issue635-fix.md)。[Windows 11 调试服务](history/issues/2027-01-01-issue635-fix.md#windows-11-合成库)清理合成库后，主库从 893,968,384 字节缩至 458,752 字节，重启复查为空。支持异常退出后清理，仍在运行、归属未知和预览后发生写入时拒绝。 | Windows 11 便携版及原库副本。确认会删除全部 BYOK 本地会话，未启用自动清理或单会话删除。 |

@@ -32,6 +32,20 @@ function number(value: unknown): number | null {
   return null;
 }
 
+function expirationMs(body: Record<string, unknown>): number {
+  const absolute = body.expires_at;
+  if (typeof absolute === "number" && Number.isFinite(absolute)) {
+    // Unix timestamps are seconds, while the host contract uses milliseconds.
+    return absolute > 1e12 ? absolute : absolute * 1000;
+  }
+  if (typeof absolute === "string" && absolute.trim()) {
+    const parsed = Date.parse(absolute);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  const seconds = number(body.expires_in);
+  return Date.now() + Math.max(1, seconds ?? 900) * 1000;
+}
+
 function parseBody(body: string): Record<string, unknown> {
   try {
     return object(JSON.parse(body)) ?? {};
@@ -92,7 +106,7 @@ async function begin(context: PluginContext): Promise<OAuth2Begin> {
     userCode,
     verificationUrl: VERIFICATION_URI,
     verificationUrlComplete: VERIFICATION_URI,
-    expiresAtMs: Date.now() + Math.max(1, number(body.expires_in) ?? 900) * 1000,
+    expiresAtMs: expirationMs(body),
     pollIntervalMs: Math.max(1, number(body.interval) ?? 5) * 1000,
   };
 }
@@ -156,7 +170,12 @@ async function poll(sessionValue: JsonValue, context: PluginContext): Promise<OA
   const body = parseBody(response.body);
   const code = errorCode(body);
   const message = errorMessage(body);
-  if (code === "expired_token" || code === "expired") {
+  if (
+    code === "expired_token" ||
+    code === "expired" ||
+    code === "deviceauth_expired" ||
+    code === "device_authorization_expired"
+  ) {
     return { status: "failed", message: message ?? "Device authorization code expired" };
   }
   if (code === "access_denied" || code === "denied") {

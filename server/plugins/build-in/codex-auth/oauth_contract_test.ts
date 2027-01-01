@@ -96,6 +96,7 @@ Deno.test("bare pending responses and explicit polling states remain usable", as
       [403, { error: { message: "device authorization is pending" } }, "pending"],
       [403, { error: "slow_down" }, "slow-down"],
       [403, { error: "expired_token" }, "failed"],
+      [403, { error: "deviceauth_expired" }, "failed"],
       [404, { error: "access_denied", error_description: "authorization is pending" }, "denied"],
     ] as const
   ) {
@@ -105,6 +106,19 @@ Deno.test("bare pending responses and explicit polling states remain usable", as
     );
     equal(result.status, expected);
   }
+});
+
+Deno.test("device-code begin honors an absolute expires_at timestamp", async () => {
+  const expected = Date.parse("2099-03-01T00:00:00.000Z");
+  const begun = await codexDeviceOAuth.begin(
+    context(() => Promise.resolve(response(200, {
+      device_auth_id: "synthetic-device",
+      user_code: "TEST-CODE",
+      expires_at: "2099-03-01T00:00:00.000Z",
+      interval: "5",
+    }))),
+  );
+  equal(begun.expiresAtMs, expected);
 });
 Deno.test("unknown errors and non-success statuses cannot create credentials", async () => {
   for (
