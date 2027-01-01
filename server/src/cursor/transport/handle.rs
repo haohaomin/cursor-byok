@@ -23,6 +23,12 @@ pub struct TransportParent {
     pub tool_call_id: Option<String>,
 }
 
+impl TransportParent {
+    fn complete(&self) -> bool {
+        self.request_id.is_some() && self.tool_call_id.is_some()
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct RunClient {
     pub is_cli: bool,
@@ -96,15 +102,16 @@ impl TransportHandle {
     }
 
     // Check all identities under one lock before enriching any of them. A
-    // rejected append must not claim a missing field on a live transport.
+    // rejected request must not claim a missing field on a live transport.
+    // Return true only when both parent IDs first become available.
     pub(crate) fn bind_append(
         &self,
         conversation_id: Option<&str>,
         parent: Option<TransportParent>,
         client: Option<RunClient>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if conversation_id.is_none() && parent.is_none() && client.is_none() {
-            return Ok(());
+            return Ok(false);
         }
         Self::validate_ids(conversation_id, parent.as_ref())?;
         let mut bound = self.bindings.lock().expect("transport bindings");
@@ -147,6 +154,7 @@ impl TransportHandle {
         if let Some(id) = conversation_id {
             bound.conversation_id.get_or_insert_with(|| id.into());
         }
+        let was_complete = bound.parent.as_ref().is_some_and(TransportParent::complete);
         if let Some(next) = parent {
             if let Some(current) = &mut bound.parent {
                 current.request_id = current.request_id.take().or(next.request_id);
@@ -157,6 +165,15 @@ impl TransportHandle {
         }
         if bound.client.is_none() {
             bound.client = client;
+        }
+        Ok(!was_complete && bound.parent.as_ref().is_some_and(TransportParent::complete))
+    }
+
+    pub(crate) async fn bind_subscription(&self, parent: TransportParent) -> Result<()> {
+        // A terminal stream can still be replayed, but cannot accept commands.
+        let admission = self.lifecycle.admit();
+        if self.bind_append(None, Some(parent), None)? && self.is_cli() && admission.is_some() {
+            self.command(TransportCommand::ParentReady).await?;
         }
         Ok(())
     }
@@ -190,6 +207,7 @@ impl TransportHandle {
 
     pub fn set_conversation_id(&self, conversation_id: &str) -> Result<()> {
         self.bind_append(Some(conversation_id), None, None)
+            .map(|_| ())
     }
 
     pub fn conversation_id(&self) -> Option<String> {
@@ -201,7 +219,7 @@ impl TransportHandle {
     }
 
     pub fn set_parent(&self, parent: TransportParent) -> Result<()> {
-        self.bind_append(None, Some(parent), None)
+        self.bind_append(None, Some(parent), None).map(|_| ())
     }
 
     pub fn parent(&self) -> Option<TransportParent> {
@@ -237,12 +255,16 @@ impl TransportHandle {
         Ok(())
     }
 
-    pub(crate) async fn wait_for_first_stream(&self) {
-        if let Some(first) = &self.first_stream {
-            if !self.disconnect.is_cancelled() {
-                first.cancelled().await;
-            }
+    // Split transports also release this wait on shutdown or upload expiry.
+    // In that case there is no reader to start a new model call for.
+    pub(crate) async fn wait_for_first_stream(&self) -> bool {
+        let Some(first) = &self.first_stream else {
+            return true;
+        };
+        if !self.disconnect.is_cancelled() {
+            first.cancelled().await;
         }
+        self.lifecycle.has_stream()
     }
 
     // Every RunSSE subscription starts at frame zero. A replacement can

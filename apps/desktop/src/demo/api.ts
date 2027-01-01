@@ -147,6 +147,7 @@ function statisticsStorage(): StatisticsStorage {
 }
 
 export function installDemoApi() {
+  let conversationsCleared = false;
   let desktopSettings: DesktopSettings = { silent_start: false, show_dock_icon: true };
   const nativeFetch = window.fetch.bind(window);
 
@@ -272,6 +273,15 @@ export function installDemoApi() {
     if (path === "/settings/external-api") {
       externalApiSettings = body as ExternalApiSettings;
       return json(externalApiSettings);
+    }
+    if (path === "/settings/storage/conversations" && method === "GET") {
+      const count = conversationsCleared ? 0 : 3;
+      return json({ conversation_count: count, checkpoint_count: count * 5, content_bytes: count * 1048576, last_checkpoint: count * 5, ticket: "demo" });
+    }
+    if (path === "/settings/storage/conversations" && method === "DELETE") {
+      if (conversationsCleared || (body as { ticket?: string })?.ticket !== "demo") return json({}, 409);
+      conversationsCleared = true;
+      return new Response(null, { status: 204 });
     }
     if (path === "/settings/storage/statistics" && method === "GET") return json(statisticsStorage());
     if (path === "/settings/storage/statistics" && method === "DELETE") {

@@ -160,22 +160,12 @@ pub(crate) async fn client_event(
                 "Workspace read-only sandbox unavailable: {}",
                 value.reason
             ))),
-            Some(Event::Backgrounded(_)) => {
-                let mut messages = vec![codec::abort(message.id)];
-                if let Some(entry) = runtime.take_exec(message.id).await {
-                    messages.push(
-                        fail(
-                            entry,
-                            runtime,
-                            "Workspace collection must remain in the foreground".into(),
-                        )
-                        .await?,
-                    );
-                }
-                return Ok(ClientExecEvent::Messages(messages));
-            }
+            Some(Event::Backgrounded(_)) => return stop_background(runtime, message.id).await,
         },
-        Some(Message::ShellResult(shell)) if shell.is_background != Some(true) => {
+        Some(Message::ShellResult(shell)) => {
+            if codec::shell_in_background(shell) {
+                return stop_background(runtime, message.id).await;
+            }
             match shell.result.as_ref() {
                 Some(Shell::Success(value)) if value.exit_code == 0 => Ok(Some(value)),
                 Some(Shell::Success(value)) => Err(Stopped::Exit {
@@ -220,6 +210,29 @@ pub(crate) async fn client_event(
     }
 }
 
+async fn stop_background(runtime: &CursorToolRuntime, id: u32) -> Result<ClientExecEvent> {
+    abort_collection(
+        runtime,
+        id,
+        "Workspace collection must remain in the foreground".into(),
+    )
+    .await
+}
+
+async fn abort_collection(
+    runtime: &CursorToolRuntime,
+    id: u32,
+    error: String,
+) -> Result<ClientExecEvent> {
+    let Some(entry) = runtime.take_exec(id).await else {
+        return Ok(ClientExecEvent::Pending);
+    };
+    Ok(ClientExecEvent::Messages(vec![
+        codec::abort(id),
+        fail(entry, runtime, error).await?,
+    ]))
+}
+
 async fn append(
     runtime: &CursorToolRuntime,
     id: u32,
@@ -227,11 +240,7 @@ async fn append(
     stdout: bool,
 ) -> Result<ClientExecEvent> {
     if let Err(error) = runtime.append_semble_output(id, text, stdout).await {
-        let mut messages = vec![codec::abort(id)];
-        if let Some(entry) = runtime.take_exec(id).await {
-            messages.push(fail(entry, runtime, error).await?);
-        }
-        Ok(ClientExecEvent::Messages(messages))
+        abort_collection(runtime, id, error).await
     } else {
         Ok(ClientExecEvent::Pending)
     }

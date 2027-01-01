@@ -42,6 +42,7 @@ pub(crate) struct ConversationDependencies {
 }
 
 struct RegistryInner {
+    history: Arc<tokio::sync::RwLock<()>>,
     cli: crate::cursor::tools::await_task::cli::Parents,
     background: super::background::BackgroundCompletions,
     goals: crate::cursor::goals::GoalAdmissions,
@@ -88,6 +89,7 @@ impl ConversationRegistry {
     ) -> Self {
         Self {
             inner: Arc::new(RegistryInner {
+                history: Default::default(),
                 background: super::background::BackgroundCompletions::default(),
                 goals: Default::default(),
                 cli: crate::cursor::tools::await_task::cli::Parents::new(store.clone()),
@@ -113,6 +115,34 @@ impl ConversationRegistry {
 
     pub(crate) fn dependencies(&self) -> &ConversationDependencies {
         &self.inner.dependencies
+    }
+
+    pub(super) fn history(&self) -> Arc<tokio::sync::RwLock<()>> {
+        self.inner.history.clone()
+    }
+
+    pub(crate) async fn clear_conversations(
+        &self,
+        preview: crate::store::ConversationStorage,
+    ) -> crate::Result<bool> {
+        // Include preflight and final settlement, when there may be no active
+        // run in SQLite. Never interrupt an admitted stream for maintenance.
+        let Ok(_exclusive) = self.inner.history.try_write() else {
+            return Ok(false);
+        };
+        if !self.inner.current.lock().await.is_empty()
+            || !self.inner.preparing.lock().is_empty()
+            || self
+                .inner
+                .pending
+                .lock()
+                .await
+                .values()
+                .any(|batch| !batch.is_empty())
+        {
+            return Ok(false);
+        }
+        self.dependencies().store.clear_conversations(preview).await
     }
 
     pub(crate) async fn claim_goal(

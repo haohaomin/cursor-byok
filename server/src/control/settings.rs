@@ -16,6 +16,31 @@ use crate::store::{
 };
 
 use super::{ControlService, ObservabilitySettings};
+use crate::{cursor::conversation::ConversationRegistry, store::ConversationStorage};
+
+pub(super) async fn conversation_storage(
+    axum::Extension(registry): axum::Extension<ConversationRegistry>,
+) -> Result<Json<ConversationStorage>> {
+    Ok(Json(
+        registry.dependencies().store.conversation_storage().await?,
+    ))
+}
+
+pub(super) async fn clear_conversations(
+    axum::Extension(registry): axum::Extension<ConversationRegistry>,
+    Json(preview): Json<ConversationStorage>,
+) -> Result<Response> {
+    // Once confirmed, also finish compaction if the window closes.
+    let cleared = tokio::spawn(async move { registry.clear_conversations(preview).await })
+        .await
+        .map_err(|error| crate::Error::Store(format!("conversation cleanup failed: {error}")))??;
+    if cleared {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    Ok((StatusCode::CONFLICT, Json(serde_json::json!({
+        "message": "Conversations are busy or have changed. Finish active tasks and preview again."
+    }))).into_response())
+}
 
 pub async fn get_cheaper_explore(State(service): State<ControlService>) -> Result<Json<bool>> {
     Ok(Json(service.cheaper_explore().await?))

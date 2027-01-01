@@ -34,7 +34,7 @@ enum Reply {
     DelayedStatus(u16, Arc<tokio::sync::Notify>),
     Text(&'static str),
     Partial(&'static str),
-    Stall,
+    Stall(u16),
 }
 
 #[derive(Clone)]
@@ -65,7 +65,9 @@ async fn respond(State(upstream): State<Upstream>, Json(body): Json<Value>) -> R
             "data: {\"usage\":{\"prompt_tokens\":31,\"completion_tokens\":0},\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"busy\"}}\n\n",
         )
             .into_response(),
-        Reply::Stall => Response::builder()
+        Reply::Stall(status) => Response::builder()
+            .status(status)
+            .header("retry-after", "120")
             .header("content-type", "text/event-stream")
             .body(axum::body::Body::from_stream(
                 futures_util::stream::pending::<Result<String, std::io::Error>>(),
@@ -524,9 +526,35 @@ async fn disabled_and_deleted_sources_do_not_disable_remaining_group() {
 }
 
 #[tokio::test]
+async fn first_response_deadline_respects_status_while_error_body_stalls() {
+    let fixture = Fixture::new(vec![Reply::Stall(400), Reply::Text("BACKUP")]).await;
+    fixture
+        .store
+        .set_alias_settings(&super::AliasSettings {
+            first_token_timeout_seconds: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let events = fixture
+        .router
+        .stream(
+            fixture.invocation(Arc::default(), 0),
+            CancellationToken::new(),
+        )
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(fixture.called_models(), ["primary"]);
+    assert!(
+        matches!(events.last(), Some(Err(Error::Upstream(failure))) if failure.kind == crate::provider::failure::FailureKind::Request && failure.message.contains("400")),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
 async fn first_response_timeout_switches_and_a_new_call_observes_cooldown() {
     let fixture = Fixture::new(vec![
-        Reply::Stall,
+        Reply::Stall(200),
         Reply::Text("BACKUP"),
         Reply::Text("STILL_BACKUP"),
     ])
@@ -560,7 +588,7 @@ async fn first_response_timeout_switches_and_a_new_call_observes_cooldown() {
 
 #[tokio::test]
 async fn cancellation_during_first_response_does_not_switch_or_cool_source() {
-    let fixture = Fixture::new(vec![Reply::Stall, Reply::Text("PRIMARY")]).await;
+    let fixture = Fixture::new(vec![Reply::Stall(200), Reply::Text("PRIMARY")]).await;
     let token = CancellationToken::new();
     let stream = fixture
         .router
@@ -597,7 +625,7 @@ async fn newer_cancelled_attempt_does_not_hide_an_older_rate_limit() {
     let release = Arc::new(tokio::sync::Notify::new());
     let fixture = Fixture::new(vec![
         Reply::DelayedStatus(429, release.clone()),
-        Reply::Stall,
+        Reply::Stall(200),
         Reply::Text("OLDER_BACKUP"),
         Reply::Text("NEXT_BACKUP"),
     ])

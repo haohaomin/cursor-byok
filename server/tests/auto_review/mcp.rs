@@ -236,16 +236,71 @@ async fn mcp_inline_schema_requires_keys_before_approval() {
 
 #[tokio::test]
 async fn mcp_requires_one_complete_argument_set_without_requiring_every_alternative() {
+    check_alternatives(json!({"type":"object","anyOf":[
+        {"type":"object","required":["query"]},
+        {"type":"object","required":["file","line"]}
+    ]}))
+    .await;
+}
+
+#[tokio::test]
+async fn mcp_requires_fields_from_local_references_before_review() {
+    check_alternatives(json!({
+        "type":"object",
+        "$defs":{
+            "text":{"type":"string"},
+            "search":{"type":"object","required":["query"]},
+            "location":{"allOf":[{"required":["file"]},{"$ref":"#/definitions/line"}]}
+        },
+        "definitions":{"line":{"required":["line"]}},
+        "oneOf":[{"$ref":"#/$defs/text"},{"$ref":"#/$defs/search"},{"$ref":"#/$defs/location"}]
+    }))
+    .await;
+}
+
+#[tokio::test]
+async fn mcp_scalar_literals_do_not_bypass_required_keys_before_review() {
+    check_alternatives(json!({
+        "type":"object",
+        "anyOf":[
+            {"const":null},
+            {"enum":[false, "none"]},
+            {"required":["query"]},
+            {"required":["file","line"]}
+        ]
+    }))
+    .await;
+}
+
+#[tokio::test]
+async fn mcp_negated_object_choices_require_a_complete_input_before_review() {
+    check_alternatives(json!({"type":"object","anyOf":[
+        {"not":{"type":"object"}},
+        {"not":true},
+        {"required":["query"]},
+        {"required":["file","line"]}
+    ]}))
+    .await;
+}
+
+#[tokio::test]
+async fn mcp_non_object_choices_cannot_authorize_calls_with_missing_keys() {
+    check_alternatives(json!({"type":"object","oneOf":[
+        false,
+        {"type":"string"},
+        {"type":"object","required":["query"]},
+        {"type":"object","required":["file","line"]}
+    ]}))
+    .await;
+}
+
+async fn check_alternatives(schema: serde_json::Value) {
     for direct in [true, false] {
         let provider = fake_provider::FakeProvider::default();
         let mut req = request();
         let context = action(&mut req).request_context.as_mut().unwrap();
         let name = mcp_context(context, direct).to_owned();
-        let schema = json!({"type":"object","anyOf":[
-            {"type":"object","required":["query"]},
-            {"type":"object","required":["file","line"]}
-        ]})
-        .to_string();
+        let schema = schema.to_string();
         if direct {
             context.tools[0].input_schema_json = Some(schema);
         } else {
@@ -275,7 +330,7 @@ async fn mcp_requires_one_complete_argument_set_without_requiring_every_alternat
             panic!()
         };
         assert_eq!(exec.exec_id, "ok");
-        for request in &provider.requests()[1..=2] {
+        for (request, missing) in provider.requests()[1..=2].iter().zip(["file", "line"]) {
             let ProjectedContent::ToolResult(result) = &request.history.last().unwrap().content
             else {
                 panic!()
@@ -283,7 +338,9 @@ async fn mcp_requires_one_complete_argument_set_without_requiring_every_alternat
             assert!(
                 result.is_error
                     && result.content.contains("query")
-                    && result.content.contains("line")
+                    && result.content.contains(missing),
+                "expected the query and {missing} alternatives, got {}",
+                result.content
             );
         }
         assert_eq!(

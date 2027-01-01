@@ -136,6 +136,11 @@ pub fn api_router(service: ControlService) -> Router {
                             "/llm-calls/{call_id}/cursor-history",
                             post(calls::cursor_history),
                         )
+                        .route(
+                            "/settings/storage/conversations",
+                            get(settings::conversation_storage)
+                                .delete(settings::clear_conversations),
+                        )
                         .with_state(service.clone()),
                 )
                 .merge(service::gallery::routes(service)),

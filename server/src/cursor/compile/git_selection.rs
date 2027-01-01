@@ -7,6 +7,27 @@ use std::{borrow::Cow, fmt::Write};
 
 const REVIEW_LIMIT: usize = 32_000;
 
+// Keep the entire diff in the replay key, including text beyond the prompt
+// limit. Only an exact UTF-16 length is redundant with the supplied content.
+pub(super) fn normalize_replay(selected: &mut pb::SelectedContext) {
+    fn omit_exact_length(content: &str, length: &mut i32) {
+        if *length > 0 && content.encode_utf16().count() == *length as usize {
+            *length = 0;
+        }
+    }
+    if let Some(diff) = &mut selected.git_diff {
+        omit_exact_length(&diff.content, &mut diff.full_content_length_char_count);
+    }
+    if let Some(diff) = &mut selected.git_diff_from_branch_to_main {
+        omit_exact_length(&diff.content, &mut diff.full_content_length_char_count);
+    }
+    for commit in &mut selected.git_commits {
+        if commit_description(commit).is_none() {
+            commit.description = None;
+        }
+    }
+}
+
 pub(super) fn append(selected: &pb::SelectedContext, sections: &mut Vec<String>) {
     if let Some(diff) = &selected.git_diff {
         sections.push(format!(
@@ -230,13 +251,16 @@ fn pull_request(pr: &pb::SelectedPullRequest) -> String {
     )
 }
 
-fn commit(commit: &pb::SelectedGitCommit) -> String {
-    let mut parts = vec!["Commit: ", &commit.sha, "\nMessage: ", &commit.message];
-    if let Some(description) = commit
+fn commit_description(commit: &pb::SelectedGitCommit) -> Option<&str> {
+    commit
         .description
         .as_deref()
         .filter(|s| !s.trim().is_empty())
-    {
+}
+
+fn commit(commit: &pb::SelectedGitCommit) -> String {
+    let mut parts = vec!["Commit: ", &commit.sha, "\nMessage: ", &commit.message];
+    if let Some(description) = commit_description(commit) {
         parts.extend(["\nDescription:\n", description]);
     }
     if !commit.diff.is_empty() {

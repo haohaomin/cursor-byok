@@ -26,7 +26,7 @@ use crate::{
     cursor::{
         protocol::proto::agent::v1 as pb,
         services::{blob_sync::BlobSynchronizer, context_sync::RequestContextSynchronizer},
-        tools::runtime::McpRoute,
+        tools::runtime::{McpRoute, McpRoutes},
     },
     model::{normalize_tool_name, ToolDefinition},
     store::BlobId,
@@ -161,7 +161,7 @@ pub(super) fn workspace(context: &pb::RequestContext, today: Option<&str>) -> Ve
             .collect::<Vec<_>>()
             .join("\n");
         let references = if env.workspace_paths.len() > 1 {
-            "\nIn this multi-root workspace, unqualified code references can open a file in the first workspace folder regardless of the working directory. Prefix the relative path with the exact workspace folder display name only if it is unique. For duplicate or unknown names, use a verified local absolute POSIX path. Never guess a folder name. If the target remains ambiguous, give the full path and line range in plain text."
+            "\nIn this multi-root workspace, unqualified code references can open a file in the first workspace folder regardless of the working directory. Prefix the relative path with the exact workspace folder display name only if it is unique. The name must fit one path component, with no slash or backslash and no leading or trailing whitespace. If it does not fit, or for duplicate or unknown names, use a verified local absolute POSIX path. Never guess a folder name. If the target remains ambiguous or the path starts or ends with whitespace, give the full path and line range in plain text. Windows clients may expand environment variables. Also use plain text for literal `%NAME%` in paths or folder display names."
         } else {
             ""
         };
@@ -318,7 +318,7 @@ fn mcp_input_schema(tool: &pb::McpToolDescriptor) -> Option<String> {
         })
 }
 
-pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String), McpRoute> {
+pub fn meta_mcp_routes(context: &pb::RequestContext) -> McpRoutes {
     context
         .mcp_meta_tool_options
         .as_ref()
@@ -394,28 +394,56 @@ fn selection_range(range: Option<&pb::Range>) -> String {
     )
 }
 
+// Inline extra text has already moved to content IDs. Use the now-empty
+// string list on the comparison copy for the same sections the model sees.
+// Keep references, command source paths and directory snapshots structured.
+pub(in crate::cursor) fn project_replay_selection(selected: &mut pb::SelectedContext) {
+    use std::mem::take;
+    debug_assert!(selected.extra_context.is_empty());
+    git_selection::normalize_replay(selected);
+    let inline = pb::SelectedContext {
+        files: take(&mut selected.files),
+        code_selections: take(&mut selected.code_selections),
+        terminals: take(&mut selected.terminals),
+        terminal_selections: take(&mut selected.terminal_selections),
+        cursor_rules: take(&mut selected.cursor_rules),
+        selected_skills: take(&mut selected.selected_skills),
+        selected_subagents: take(&mut selected.selected_subagents),
+        console_logs: take(&mut selected.console_logs),
+        ui_elements: take(&mut selected.ui_elements),
+        selected_browsers: take(&mut selected.selected_browsers),
+        ..Default::default()
+    };
+    if let Some(body) = render_selection(&inline, Vec::new()) {
+        selected.extra_context.push(body);
+    }
+}
+
+pub(super) fn selection_references(
+    user: &pb::UserMessage,
+) -> impl Iterator<Item = (&[u8], &'static str)> {
+    user.selected_context.iter().flat_map(|selection| {
+        selection_ids(selection)
+            .map(|id| (id, "extra context"))
+            .chain(git_selection::references(selection).map(|id| (id, "pull request")))
+    })
+}
+
 pub(super) async fn validate_selection(
     user: &pb::UserMessage,
     blobs: &BlobSynchronizer,
 ) -> Result<()> {
-    let Some(selection) = &user.selected_context else {
-        return Ok(());
-    };
-    let text = selection.extra_context_entries.iter().any(|entry| {
-        matches!(
-            entry.data_or_blob_id,
-            Some(pb::extra_context_entry::DataOrBlobId::BlobId(_))
-        )
-    });
     // A well-formed ID can still point to missing text or malformed review
     // data. Resolve references before this request takes over an active run.
-    if text || git_selection::references(selection).next().is_some() {
+    if selection_references(user).next().is_some() {
         selected_context(user, blobs, false).await?;
     }
     Ok(())
 }
 
-fn inline_selections(selected: &pb::SelectedContext) -> impl Iterator<Item = &str> {
+pub(in crate::cursor) fn inline_selections(
+    selected: &pb::SelectedContext,
+) -> impl Iterator<Item = &str> {
     selected
         .extra_context_entries
         .iter()
@@ -452,19 +480,30 @@ pub(crate) async fn cache_duplicate_attachments(
         .iter()
         .chain(&action.prepend_user_messages)
         .filter_map(|message| message.selected_context.as_ref());
+    cache_selection_copies(selected.clone(), copies.iter(), blobs).await?;
+    super::images::cache_copies(selected, &copies, blobs).await
+}
+
+pub(super) async fn cache_selection_copies<'a>(
+    selected: impl Iterator<Item = &'a pb::SelectedContext> + Clone,
+    copies: impl Iterator<Item = &'a pb::SelectedContext> + Clone,
+    blobs: &BlobSynchronizer,
+) -> Result<()> {
     blobs
         .cache_matching(
             selected.clone().flat_map(selection_ids),
-            copies.iter().flat_map(inline_selections).map(str::as_bytes),
+            copies
+                .clone()
+                .flat_map(inline_selections)
+                .map(str::as_bytes),
         )
         .await?;
     blobs
         .cache_matching(
-            selected.clone().flat_map(git_selection::references),
-            copies.iter().flat_map(git_selection::inline),
+            selected.flat_map(git_selection::references),
+            copies.flat_map(git_selection::inline),
         )
-        .await?;
-    super::images::cache_copies(selected, &copies, blobs).await
+        .await
 }
 
 // Resolve copies across the current question and its unconfirmed notes

@@ -52,22 +52,20 @@ fn terminal_hint(folder: &str, requested: &str, reported: &str) -> Option<String
     let full = crate::cursor::tools::runtime::terminal_path_for_task(folder, id)?;
     // The CLI expands a relative terminals/<id> against its workspace, which
     // is usually a different directory from the client's terminal files.
-    // An explicit current-directory prefix is the same relative request.
+    // A current-directory component on either side of "terminals" is a no-op.
     // Keep parent traversal, empty components and other subdirectories distinct.
-    let relative_terminals = |dir: &str| {
-        let mut parts = dir.rsplit(separator);
-        parts.next() == Some("terminals") && parts.all(|part| part == ".")
+    let terminal_dir = |dir: &str, absolute: bool| {
+        let mut parts = dir.rsplit(separator).filter(|part| *part != ".");
+        parts.next() == Some("terminals") && (absolute || parts.next().is_none())
     };
-    if relative_terminals(parent) {
+    if terminal_dir(parent, false) {
         let (dir, file) = reported.rsplit_once(separator)?;
         let absolute = if windows {
             typed_path::Utf8WindowsPath::new(reported).is_absolute()
         } else {
             reported.starts_with('/')
         };
-        let same_dir = relative_terminals(dir)
-            || absolute && dir.rsplit(separator).next() == Some("terminals");
-        return (file == id && same_dir).then_some(full);
+        return (file == id && terminal_dir(dir, absolute)).then_some(full);
     }
     let expected = full.strip_suffix(".txt")?;
     (client_path::same(expected, requested) && client_path::same(expected, reported))
@@ -103,12 +101,10 @@ fn project(
         "Read returned fewer lines than reported. Request a smaller range with offset and limit.";
     card.output = Some(match success.output.as_ref() {
         Some(Input::Content(text)) => {
-            // The CLI counts LF only and strips a UTF-8 BOM from text but not file_size.
-            // Only recompute the file's total when we have the whole file.
+            // The CLI counts LF before slicing. A window covering every reported
+            // LF line can be recounted even if decoding or CRLF changed its size.
             let full_text = !success.range_applied
                 || (text.contains('\r')
-                    && (success.file_size == text.len() as i64
-                        || success.file_size == (text.len() + '\u{feff}'.len_utf8()) as i64)
                     && line_range(args, card.total_lines)
                         .is_ok_and(|r| r.start_line == 1 && r.end_line == card.total_lines)
                     && text.matches('\n').count() + 1 == card.total_lines as usize);

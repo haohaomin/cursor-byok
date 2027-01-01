@@ -220,6 +220,66 @@ Deno.test("HTTP 429 preserves Google RetryInfo without an immediate endpoint ret
   assertEquals(events, []);
 });
 
+async function rejectedStream(status: number, lines: AsyncIterable<string>, retryAfter: string) {
+  let attempts = 0;
+  const result = await antigravityProvider.invoke(
+    {
+      model: { id: "gemini-3.1-pro-high", displayName: "Gemini" },
+      resource: snapshot({
+        accessToken: "synthetic",
+        refreshToken: "fixture",
+        projectId: "test",
+      }),
+      request: request(),
+    },
+    { emit: () => {} },
+    context({
+      stream: (): NetworkEventStream => {
+        attempts++;
+        return attempts === 1
+          ? { status, headers: { "retry-after": retryAfter }, lines }
+          : { status: 200, headers: {}, lines: sse(["data: [DONE]"]) };
+      },
+    }),
+  );
+  return { result, attempts };
+}
+
+Deno.test("Google preserves HTTP rejection when reading the error body fails", async () => {
+  async function* truncated() {
+    yield "incomplete";
+    throw new Error("body ended early");
+  }
+  for (const status of [400, 401, 403, 422, 429, 503]) {
+    const before = Date.now();
+    const { result, attempts } = await rejectedStream(status, truncated(), "120");
+    assertEquals(attempts, status === 503 ? 2 : 1);
+    if (status === 503) assertEquals(result.status, "completed");
+    else if (status === 401) assertEquals(result.status, "auth-error");
+    else if (status === 429) {
+      assert(result.status === "resource-error" && result.patch?.state?.status === "cooling");
+      assert(result.patch.state.retryAtMs! >= before + 120_000);
+    } else {
+      assert(result.status === "request-error" && result.httpStatus === status);
+      assertEquals(result.retryAfter, "120");
+      assert(!result.message.includes("incomplete"));
+    }
+  }
+});
+
+Deno.test("Google quota cooldown respects the later of Retry-After and the reset", async () => {
+  const date = new Date(Date.now() + 600_000).toUTCString();
+  for (const [header, seconds] of [["120", 120], ["10", 90], [date, null]] as const) {
+    const before = Date.now();
+    const { result, attempts } = await rejectedStream(429, sse(["retry after 90s"]), header);
+    assertEquals(attempts, 1);
+    assert(result.status === "resource-error" && result.patch?.state?.status === "cooling");
+    const retryAt = result.patch.state.retryAtMs!;
+    if (seconds === null) assertEquals(retryAt, Date.parse(date));
+    else assert(retryAt >= before + seconds * 1000 && retryAt <= Date.now() + seconds * 1000);
+  }
+});
+
 Deno.test("quota errors stop endpoint switching while temporary endpoint failures can recover", async () => {
   for (
     const [status, body, expected, attempts] of [

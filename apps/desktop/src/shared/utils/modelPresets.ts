@@ -21,14 +21,14 @@ export interface ModelPresetEndpoint {
   useFullUrl: boolean;
   /** openai 协议的请求端点（useFullUrl 为 true 时忽略） */
   openaiEndpoint: string;
-  /** 非空时启用自定义 Headers（claude-cli 伪装头） */
+  /** 非空时启用该端点的自定义 Headers */
   customHeaders: Record<string, string> | null;
 }
 
 export interface ModelPreset {
   key: string;
   name: string;
-  icon: string;
+  icon?: string;
   keyHint: string;
   /** 服务商可以只提供其中一种协议；不支持的协议使用 null。 */
   endpoints: { anthropic: ModelPresetEndpoint | null; openai: ModelPresetEndpoint | null };
@@ -55,6 +55,28 @@ const openaiChat = (baseUrl: string): ModelPresetEndpoint => ({ baseUrl, useFull
 /** openai 协议：路径不规则，直接给完整请求 URL */
 const openaiFullUrl = (url: string): ModelPresetEndpoint => ({ baseUrl: url, useFullUrl: true, openaiEndpoint: "/v1/chat/completions", customHeaders: null });
 
+// Each region owns its endpoints and API key. Only protocol changes within
+// one region may keep the draft key.
+function miniMaxPreset(region: string, domain: string): ModelPreset {
+  const baseUrl = `https://api.${domain}`;
+  return {
+    key: `minimax-${domain}`,
+    name: `MiniMax ${region}`,
+    icon: minimaxIcon,
+    keyHint: `platform.${domain} → API Key / M Plan`,
+    endpoints: {
+      anthropic: { baseUrl: `${baseUrl}/anthropic`, useFullUrl: false, openaiEndpoint: "", customHeaders: null },
+      openai: { baseUrl, useFullUrl: false, openaiEndpoint: "/v1/responses", customHeaders: null },
+    },
+    // The editable preset budget is shared across protocols.
+    models: [
+      entry("MiniMax-M4", `MiniMax M4 (${region})`, 1000000, 65536),
+      entry("MiniMax-M3.1-Flash", `MiniMax M3.1 Flash (${region})`, 1000000, 65536),
+      entry("MiniMax-M3", `MiniMax M3 (${region})`, 1000000, 65536),
+    ],
+  };
+}
+
 export const modelPresets: ModelPreset[] = [
   {
     key: "gemini",
@@ -65,7 +87,10 @@ export const modelPresets: ModelPreset[] = [
       anthropic: null,
       openai: openaiFullUrl("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
     },
-    models: [entry("gemini-3.8-flash", "Gemini 3.8 Flash", 1000000, 65536)],
+    models: [
+      entry("gemini-3.8-flash", "Gemini 3.8 Flash", 1000000, 65536),
+      entry("gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite", 1048576, 65536),
+    ],
   },
   {
     key: "zhipu",
@@ -81,6 +106,28 @@ export const modelPresets: ModelPreset[] = [
       entry("glm-5.2", "GLM 5.2", 200000, 32768),
       entry("glm-4.7", "GLM 4.7", 200000, 32768),
     ],
+  },
+  {
+    key: "bigmodel",
+    name: "BigModel API",
+    icon: zhipuIcon,
+    keyHint: "open.bigmodel.cn → API Key",
+    endpoints: {
+      anthropic: null,
+      openai: openaiFullUrl("https://open.bigmodel.cn/api/paas/v4/chat/completions"),
+    },
+    models: [entry("glm-4.7-flash", "GLM 4.7 Flash (BigModel)", 200000, 32768)],
+  },
+  {
+    key: "zai",
+    name: "Z.AI API",
+    icon: zhipuIcon,
+    keyHint: "z.ai → API Key",
+    endpoints: {
+      anthropic: null,
+      openai: openaiFullUrl("https://api.z.ai/api/paas/v4/chat/completions"),
+    },
+    models: [entry("glm-4.7-flash", "GLM 4.7 Flash (Z.AI)", 200000, 32768)],
   },
   {
     key: "kimi",
@@ -132,19 +179,27 @@ export const modelPresets: ModelPreset[] = [
     },
     models: [entry("ark-code-latest", "Ark Code Latest", 256000, 32768)],
   },
+  miniMaxPreset("CN", "minimax.cn"),
+  miniMaxPreset("Global", "minimax.io"),
   {
-    key: "minimax",
-    name: "MiniMax",
-    icon: minimaxIcon,
-    keyHint: "platform.minimaxi.com → 订阅 Coding Plan → API Key",
+    key: "cline",
+    name: "Cline API",
+    keyHint: "app.cline.bot → API Key",
     endpoints: {
-      anthropic: anthropic("https://api.minimaxi.com/anthropic"),
-      openai: { baseUrl: "https://api.minimaxi.com", useFullUrl: false, openaiEndpoint: "/v1/responses", customHeaders: null },
+      anthropic: null,
+      openai: { ...openaiChat("https://api.cline.bot/api"), customHeaders: { "X-Response-Format": "openai" } },
     },
-    models: [
-      entry("MiniMax-M3", "MiniMax M3", 1000000, 65536),
-      entry("MiniMax-M2.7", "MiniMax M2.7", 205000, 32768),
-    ],
+    models: [entry("minimax/minimax-m2.5", "MiniMax M2.5 (Cline)", null, null)],
+  },
+  {
+    key: "sensenova",
+    name: "SenseNova",
+    keyHint: "platform.sensenova.cn → Token Plan → API Key",
+    endpoints: {
+      anthropic: null,
+      openai: openaiChat("https://token.sensenova.cn"),
+    },
+    models: [entry("sensenova-6.8-flash-lite", "SenseNova 6.8 Flash Lite Preview", null, null)],
   },
 ];
 

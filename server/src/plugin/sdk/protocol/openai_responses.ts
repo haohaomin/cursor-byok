@@ -1,5 +1,5 @@
 import type { JsonValue, PluginContext } from "../plugin.ts";
-import { type LlmContentPart, type LlmRequest, type ModelEvent, type ProviderOutput, streamError, streamPayloads } from "../provider.ts";
+import { type LlmContentPart, type LlmRequest, type ModelEvent, openAiToolArguments, openAiToolIdentity, type ProviderOutput, streamError, streamPayloads } from "../provider.ts";
 
 /** 本协议产生的回放状态种类;与宿主内置 Responses Provider 一致,可互相回放。 */
 export const REPLAY_KIND = "openai_responses";
@@ -179,6 +179,28 @@ type ToolArguments =
   | { kind: "delta"; delta: string }
   | { kind: "snapshot"; snapshot: string };
 
+// LM Studio compacts the final object. Check syntax first, then keep string
+// contents, number literals and duplicate keys exactly as streamed.
+function sameArgumentTokens(streamed: string, snapshot: string): boolean {
+  try {
+    if (!record(JSON.parse(streamed)) || !record(JSON.parse(snapshot))) return false;
+  } catch {
+    return false;
+  }
+  let i = 0, j = 0, quoted = false;
+  while (i < streamed.length || j < snapshot.length) {
+    if (!quoted) {
+      while (i < streamed.length && streamed.charCodeAt(i) <= 32) i++;
+      while (j < snapshot.length && snapshot.charCodeAt(j) <= 32) j++;
+    }
+    const char = streamed[i++];
+    if (char !== snapshot[j++]) return false;
+    if (char === '"') quoted = !quoted;
+    if (quoted && char === "\\" && streamed[i++] !== snapshot[j++]) return false;
+  }
+  return true;
+}
+
 function updateTool(
   index: number,
   source: Record<string, unknown>,
@@ -202,7 +224,7 @@ function updateTool(
     tools.calls.set(index, tool);
   }
   const item = source.type === "function_call" ? source : null;
-  const itemId = text(item ? item.id : source.item_id);
+  const itemId = openAiToolIdentity("item_id", item ? item.id : source.item_id);
   if (itemId !== null && (!itemId.trim() || (tool.itemId !== null && tool.itemId !== itemId))) {
     throw new Error("OpenAI Responses invalid or conflicting tool item_id");
   }
@@ -213,8 +235,8 @@ function updateTool(
     tools.itemIndices.set(itemId, index);
   }
   tool.itemId ??= itemId;
-  const callId = text(item?.call_id);
-  const name = text(item?.name);
+  const callId = openAiToolIdentity("call_id", item?.call_id);
+  const name = openAiToolIdentity("name", item?.name);
   if (callId !== null && (!callId.trim() || (tool.callId !== null && tool.callId !== callId))) {
     throw new Error("OpenAI Responses invalid or conflicting tool call_id");
   }
@@ -229,10 +251,11 @@ function updateTool(
     }
     tool.arguments += args.delta;
   } else if (args.kind === "snapshot" && args.snapshot !== tool.arguments) {
-    if (tool.argumentsDone || !args.snapshot.startsWith(tool.arguments)) {
+    if (!tool.argumentsDone && args.snapshot.startsWith(tool.arguments)) {
+      tool.arguments += args.snapshot.slice(tool.arguments.length);
+    } else if (!sameArgumentTokens(tool.arguments, args.snapshot)) {
       throw new Error("OpenAI Responses final tool arguments do not match streamed arguments");
     }
-    tool.arguments += args.snapshot.slice(tool.arguments.length);
   }
 
   const events: ModelEvent[] = [];
@@ -389,7 +412,7 @@ export async function streamOpenAiResponses(
     for (const [position, value] of snapshot) reconcileText(parts.select(position), value);
   };
   const finishTool = (index: number, item: Record<string, unknown>) => {
-    const snapshot = text(item.arguments);
+    const snapshot = openAiToolArguments(item.arguments);
     const args: ToolArguments = snapshot === null ? { kind: "none" } : { kind: "snapshot", snapshot };
     return updateTool(index, item, args, true, tools);
   };
@@ -483,7 +506,7 @@ export async function streamOpenAiResponses(
       case "response.output_item.added": {
         const item = record(value.item);
         if (item?.type !== "function_call") break;
-        const snapshot = text(item.arguments);
+        const snapshot = openAiToolArguments(item.arguments);
         const args: ToolArguments = snapshot ? { kind: "snapshot", snapshot } : { kind: "none" };
         for (const event of updateTool(requiredIndex(value), item, args, false, tools)) {
           output.emit(event);
@@ -511,7 +534,7 @@ export async function streamOpenAiResponses(
       }
       case "response.function_call_arguments.delta": {
         const delta = text(value.delta);
-        if (delta === null) break;
+        if (delta === null) throw new Error("OpenAI Responses tool arguments delta must be a string");
         for (const event of updateTool(requiredIndex(value), value, { kind: "delta", delta }, false, tools)) {
           output.emit(event);
         }

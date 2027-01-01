@@ -1,5 +1,21 @@
 # PR 审查清单
 
+## 本仓库待合并的修复
+
+2027-01-01 核对三个以 `main` 为目标的草稿 PR，检查了提交、差异、评论、评审和 CI。以下改动只应用于本地工作树，未合并、推送、发布或向原帖留言。对应问题见[本仓库开放问题](issues.md#本仓库开放问题)。
+
+| PR 与审查提交 | 采用方式与风险 | 回归与验收边界 |
+| --- | --- | --- |
+| [#639](https://github.com/haohaomin/cursor-byok/pull/639) · [`7062d390`](https://github.com/haohaomin/cursor-byok/commit/7062d3902734d0141f47a18b22a4446dbfccec77) | 原补丁。中风险，涉及 [#632](https://github.com/haohaomin/cursor-byok/issues/632) 设备授权轮询。[Codex 插件](../server/plugins/build-in/codex-auth/oauth.ts)精确识别 `deviceauth_authorization_pending`，相似的未知错误仍终止轮询。内置版本升至 0.1.17。 | 旧版将等待判为失败，修后 [11 项授权测试](../server/plugins/build-in/codex-auth/oauth_contract_test.ts)通过。独立服务端在临时目录依次安装 0.1.16、升级至 0.1.17、重启并保留同版文件。5 项 CI 均通过。Windows 10 真实账号授权和模型列表待验。 |
+| [#638](https://github.com/haohaomin/cursor-byok/pull/638) · [`eb063e08`](https://github.com/haohaomin/cursor-byok/commit/eb063e08f0f696a93011709cc741d4ccba77a685) | 原补丁，另补[浏览器回归](../apps/desktop/tests/browser/plugin-oauth-poll-recovery.check.js)。低风险，降低[插件登录卡片](../apps/desktop/src/features/plugins/PluginResourcePanels.module.scss)普通说明选择器的优先级，仅改变状态颜色。 | 5 项 CI 通过。Chrome 深浅两种主题下，修改前错误和成功文字都显示为说明色，修改后 6 项颜色检查通过，字号均为 13 px。错误由模拟请求触发，成功使用同一张卡片上附加的测试节点。另测 5 种轮询结果及两种重新打开授权页的流程，均用模拟授权。 |
+| [#636](https://github.com/haohaomin/cursor-byok/pull/636) · [`3b9ede7a`](https://github.com/haohaomin/cursor-byok/commit/3b9ede7a393f421f91a7f3ffbce690d1e89c67df) | 原补丁加 rustfmt。低风险，涉及 [#634](https://github.com/haohaomin/cursor-byok/issues/634) 新日志。[文件格式器](../apps/desktop/src-tauri/src/startup/log_fields.rs)单独缓存字段，保留控制台配色，旧文件不变。 | 独立工程中旧配置 4 项失败，修后默认环境和设置 `NO_COLOR` 各 5 项通过。每次向滚动文件写入 1,000 条，字段无重复或颜色码。Windows 便携版待验。 |
+
+#636 的 CI 有 3 项通过。Linux Rust 检查指出新文件有两处格式差异，已在本地修正。Windows 的 `structured_stream_error_keeps_reported_usage_on_plugin_failure` 在 `registry.reset()` 遇到文件占用（OS error 32）。[独立分支复测](history/issues/2026-12-31-issue633-637-check.md#pr-636-的-windows-检查)用短暂占用文件复现了 3 次。加上 `3dd8b49f` 的处理后，原用例的 9 组对照和 2 项专项回归通过。原 CI 未记录占用来源。
+
+本地另采用该[目录清理修复](../server/src/plugin/installation.rs)。只在 Windows 遇到错误 32 时每 100 毫秒重试，单个目录最多重试 20 次。持续占用仍返回错误。macOS ARM64 上桌面启动与日志 7 项、前端 424 项、两套类型检查、生产构建和 Tauri 调试构建均通过。
+
+Windows 在本次独立构建目录使用 860 份输入，源码包 SHA-256 以 `43d2c3e3244c` 开头。7 项启动与日志、6 项插件重置、10 项会话清理、6 项插件流式测试全部通过。实际按日轮转日志的字段各出现一次，不含颜色码。重置覆盖短暂占用与持续占用，Deno 2.9.6 下原 CI 失败用例也通过。未替换用户客户端，未运行便携安装包。后续 SDK 格式化只给箭头函数的参数加了括号。
+
 ## 2026-12-30 本仓库合并
 
 [本仓库](https://github.com/haohaomin/cursor-byok)的 **160 个 PR**（#471–#631，不含 #596）分 17 组合入，保留 178 个原始提交。合并基线为 v1.2.71（`7ac0413f`）及其后的 [85 个本地提交](https://github.com/haohaomin/cursor-byok/compare/7ac0413f...225b65bb)。这些提交覆盖服务端恢复、子任务交接、工具输入、Windows 路径和索引等问题。[上游 Issue 验收](issues.md#本轮修复与验证)与[归档上游的 41 个 PR](#上游-pr-当前结论)单独记录。版本和安装包见 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases)。

@@ -17,7 +17,12 @@ async fn websocket_pool_generation_survives_reuse_but_changes_after_invalidation
         .await
         .unwrap();
     let (_, group) = clients
-        .websocket_client(Duration::from_secs(30), Some(Duration::from_secs(5)))
+        .websocket_client(
+            Duration::from_secs(30),
+            Some(&crate::network::ConnectionAttempt::new(
+                Duration::from_secs(5),
+            )),
+        )
         .await
         .unwrap();
     assert_ne!(first, group);

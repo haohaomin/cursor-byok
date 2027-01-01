@@ -497,7 +497,51 @@ Deno.test("Responses tool cannot move or change kind during stream", async () =>
       }
       assert(rejected && !committed && !events.some((event) => event.type === "done"));
       if (frames.length === 1) {
-        assert(!events.some((event) => event.type === "tool-call-start" || event.type === "text-delta"));
+        assert(
+          !events.some((event) => event.type === "tool-call-start" || event.type === "text-delta"),
+        );
+      }
+    }
+  }
+});
+
+Deno.test("Responses reformatted arguments keep the original deltas and reject changed tokens", async () => {
+  const streamed = JSON.stringify({ path: 'a" b', nested: [1, true] }, null, 2);
+  const compact = JSON.stringify(JSON.parse(streamed));
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (
+      const [delta, snapshot] of [
+        [streamed, compact],
+        [streamed, compact.replace(" b", "b")],
+        ['{"n": 9007199254740993}', '{"n":9007199254740992}'],
+        ['{"n": 0,"n":1}', '{"n":1}'],
+        ['{"n": 1 2}', '{"n":12}'],
+        ['{"n":12}', '{"n": 1 2}'],
+      ]
+    ) {
+      const item = { ...finalCall, arguments: snapshot };
+      const frames = [
+        { type: "response.output_item.added", output_index: 0, item: { ...item, arguments: "" } },
+        { type: "response.function_call_arguments.delta", output_index: 0, delta },
+        { type: "response.function_call_arguments.done", output_index: 0, arguments: snapshot },
+        { type: "response.output_item.done", output_index: 0, item },
+        { type: "response.completed", response: { output: [item] } },
+      ];
+      const events: ModelEvent[] = [];
+      let committed = false, rejected = false;
+      try {
+        await snapshotStream(url, frames, events, () => committed = true);
+      } catch (error) {
+        if (!(error instanceof Error && error.message.includes("arguments"))) throw error;
+        rejected = true;
+      }
+      if (snapshot === compact) {
+        assert(!rejected);
+        assert(events.filter((e) => e.type === "tool-call-end").length === 1);
+        const parts = events.filter((e) => e.type === "tool-call-arguments-delta");
+        assert(parts.length === 1 && parts[0].delta === streamed);
+      } else {
+        assert(rejected && !committed && !events.some((e) => e.type === "done"));
       }
     }
   }
@@ -528,6 +572,7 @@ Deno.test("Responses argument completion is final even before call metadata", as
       const frames of [
         [added, { ...done, arguments: "" }, final],
         [added, { ...done, arguments: undefined }, final],
+        [added, { ...delta, delta: undefined }, final],
         [prefix, delta, final],
         [prefix, final],
         [added, done, delta, final],
@@ -546,6 +591,84 @@ Deno.test("Responses argument completion is final even before call metadata", as
     await snapshotStream(url, [done, done, final], events, () => {});
     assert(events.filter((e) => e.type === "tool-call-end").length === 1);
     assert(events.filter((e) => e.type === "tool-call-arguments-delta").length === 1);
+    events.length = 0;
+    const header = { ...finalCall, arguments: undefined };
+    await snapshotStream(
+      url,
+      [added, { ...final, response: { output: [header] } }],
+      events,
+      () => {},
+    );
+    assert(events.filter((e) => e.type === "tool-call-end").length === 1);
+    assert(events.filter((e) => e.type === "tool-call-arguments-delta").length === 1);
+  }
+});
+
+Deno.test("Responses rejects malformed tool identity before committing a call", async () => {
+  const added = { type: "response.output_item.added", output_index: 0, item: finalCall };
+  const complete = { type: "response.completed", response: { output: [finalCall] } };
+  const invalid = { value: "private-id" };
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    const frames = [
+      { type: "response.function_call_arguments.delta", output_index: 0, item_id: 42, delta: "" },
+      {
+        type: "response.function_call_arguments.done",
+        output_index: 0,
+        item_id: false,
+        arguments: finalCall.arguments,
+      },
+      ...["id", "call_id", "name"].flatMap((field) => {
+        const item = { ...finalCall, [field]: invalid };
+        return [
+          { ...added, type: "response.output_item.done", item },
+          { ...complete, response: { output: [item] } },
+        ];
+      }),
+    ];
+    for (const frame of frames) {
+      const events: ModelEvent[] = [];
+      let committed = false, rejected = false;
+      try {
+        await snapshotStream(url, [added, frame, complete], events, () => committed = true);
+      } catch (error) {
+        rejected = error instanceof Error && error.message.includes("tool") &&
+          !error.message.includes("private-id");
+      }
+      assert(rejected && !committed && !events.some((event) => event.type === "done"));
+    }
+  }
+});
+
+Deno.test("Responses rejects malformed argument frames before committing a tool call", async () => {
+  const added = { type: "response.output_item.added", output_index: 0, item: finalCall };
+  const complete = { type: "response.completed", response: { output: [finalCall] } };
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (const args of [{ path: "private-replacement" }, [], null, 42]) {
+      const item = { ...finalCall, arguments: args };
+      const delta = {
+        type: "response.function_call_arguments.delta",
+        output_index: 0,
+        delta: args,
+      };
+      for (
+        const frames of [
+          [{ ...added, item }, complete],
+          [added, delta, complete],
+          [added, { ...added, type: "response.output_item.done", item }, complete],
+          [added, { ...complete, response: { output: [item] } }],
+        ]
+      ) {
+        const events: ModelEvent[] = [];
+        let committed = false, rejected = false;
+        try {
+          await snapshotStream(url, frames, events, () => committed = true);
+        } catch (error) {
+          rejected = error instanceof Error && error.message.includes("arguments") &&
+            !error.message.includes("private-replacement");
+        }
+        assert(rejected && !committed && !events.some((event) => event.type === "done"));
+      }
+    }
   }
 });
 

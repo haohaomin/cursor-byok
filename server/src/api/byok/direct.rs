@@ -172,7 +172,7 @@ impl NativeForwarder {
             }
         };
         let status = response.status();
-        recorder.response_headers(status.as_u16()).await?;
+        recorder.response_headers(status.as_u16(), None).await?;
         let stream = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
         if stream && status.is_success() {
             Ok(self.stream_response(protocol, response, recorder, guard, shutdown))

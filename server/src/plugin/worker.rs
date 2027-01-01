@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     catalog::PluginEntry,
     definition::{file_url, PluginDefinitionLoader},
-    protocol::{HostMessage, WorkerMessage},
+    protocol::{HostMessage, NetworkStage, WorkerMessage},
 };
 use crate::{network::NetworkClients, provider::CallRecorder, Error, Result};
 
@@ -41,7 +41,45 @@ pub enum WorkerStreamItem {
 }
 
 type Pending = Arc<Mutex<HashMap<String, mpsc::UnboundedSender<WorkerStreamItem>>>>;
-type StreamLines = Arc<Mutex<mpsc::Receiver<Result<String>>>>;
+
+type Streams = Arc<Mutex<HashMap<String, Arc<Mutex<StreamLines>>>>>;
+
+struct StreamLines {
+    receiver: mpsc::Receiver<Result<String>>,
+    terminal_error: Option<Error>,
+}
+
+impl StreamLines {
+    fn new(receiver: mpsc::Receiver<Result<String>>) -> Arc<Mutex<Self>> {
+        Arc::new(Mutex::new(Self {
+            receiver,
+            terminal_error: None,
+        }))
+    }
+
+    async fn read(&mut self) -> Result<Vec<String>> {
+        if let Some(error) = self.terminal_error.take() {
+            return Err(error);
+        }
+        let Some(first) = self.receiver.recv().await else {
+            return Ok(Vec::new());
+        };
+        let mut lines = vec![first?];
+        while lines.len() < 256 {
+            match self.receiver.try_recv() {
+                Ok(Ok(line)) => lines.push(line),
+                Ok(Err(error)) => {
+                    // Deliver the complete events first so a subsequent transport
+                    // failure cannot switch models after the first output.
+                    self.terminal_error = Some(error);
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+        Ok(lines)
+    }
+}
 
 #[derive(Clone)]
 pub struct PluginWorker {
@@ -67,7 +105,6 @@ struct WorkerProcess {
 struct InvocationState {
     run: Option<Arc<crate::model::ModelRunState>>,
     scope: String,
-    connect_timeout: Option<Duration>,
     cancellation: CancellationToken,
     recorder: Option<CallRecorder>,
     recorder_claimed: AtomicBool,
@@ -90,7 +127,7 @@ struct HostContext {
     network_hosts: Arc<HashSet<String>>,
     clients: NetworkClients,
     invocations: Arc<Mutex<HashMap<String, Arc<InvocationState>>>>,
-    streams: Arc<Mutex<HashMap<String, StreamLines>>>,
+    streams: Streams,
     responses: responses::Streams,
 }
 
@@ -143,7 +180,7 @@ impl PluginWorker {
         let cancellation = cancellation.child_token();
         let _cancel_on_return = cancellation.clone().drop_guard();
         let mut items = self
-            .invoke_streaming(method, params, cancellation, None, None, None)
+            .invoke_streaming(method, params, cancellation, None, None)
             .await?;
         let result = tokio::time::timeout(INVOCATION_TIMEOUT, async {
             while let Some(item) = items.recv().await {
@@ -174,7 +211,6 @@ impl PluginWorker {
         params: serde_json::Value,
         cancellation: CancellationToken,
         recorder: Option<CallRecorder>,
-        connect_timeout: Option<Duration>,
         run: Option<Arc<crate::model::ModelRunState>>,
     ) -> Result<mpsc::UnboundedReceiver<WorkerStreamItem>> {
         let id = uuid::Uuid::new_v4().to_string();
@@ -189,7 +225,6 @@ impl PluginWorker {
                     params["providerId"].as_str().unwrap_or_default(),
                     params["resource"]["id"].as_str().unwrap_or_default()
                 ),
-                connect_timeout,
                 cancellation: request_cancellation.clone(),
                 recorder,
                 recorder_claimed: AtomicBool::new(false),
@@ -368,14 +403,12 @@ fn spawn_stdout_reader(
                 } => {
                     if let Some(sender) = pending.lock().await.remove(&id) {
                         let value = match error {
-                            Some(error) if network_error => {
-                                Err(crate::provider::failure::ProviderFailure::network(format!(
-                                    "plugin '{plugin_id}': {error}"
-                                ))
-                                .into())
-                            }
                             Some(error) => {
-                                Err(Error::Provider(format!("plugin '{plugin_id}': {error}")))
+                                let message = format!("plugin '{plugin_id}': {error}");
+                                Err(match network_error {
+                                    Some(stage) => stage.failure(&message),
+                                    None => Error::Provider(message),
+                                })
                             }
                             None => Ok(result),
                         };
@@ -415,7 +448,7 @@ fn spawn_stdout_reader(
                                     &HostMessage::HostError {
                                         id: &id,
                                         error: &text,
-                                        network_error: matches!(&error, Error::Http(error) if error.is_connect() || error.is_timeout() || error.is_body() || error.is_request()),
+                                        network_error: NetworkStage::for_error(&error),
                                     },
                                 )
                                 .await;
@@ -555,9 +588,20 @@ impl HostContext {
             .parse::<reqwest::Method>()
             .map_err(|error| Error::Config(format!("invalid plugin HTTP method: {error}")))?;
         let invocation = self.invocations.lock().await.get(request_id).cloned();
+        // A plugin may use fetch alone. Track its connection until a model
+        // stream takes ownership, but never record a buffered request or body.
+        let recorder = invocation.as_ref().and_then(|state| {
+            if record_stream {
+                state.claim_recorder()
+            } else if !state.recorder_claimed.load(Ordering::Acquire) {
+                state.recorder.clone()
+            } else {
+                None
+            }
+        });
         let client = self
             .clients
-            .plugin_client(invocation.as_ref().and_then(|state| state.connect_timeout))
+            .plugin_client(recorder.as_ref().and_then(|r| r.connection.as_deref()))
             .await?;
         let mut request = client.request(method, url);
         if let Some(headers) = params.get("headers").and_then(serde_json::Value::as_object) {
@@ -575,12 +619,7 @@ impl HostContext {
             .as_ref()
             .map(|state| state.cancellation.clone())
             .unwrap_or_default();
-        // Buffered fetches include credential exchanges and quota lookups. Only
-        // the model stream may claim this invocation's call recorder.
-        let recorder = invocation
-            .filter(|_| record_stream)
-            .and_then(|state| state.claim_recorder());
-        if let Some(recorder) = &recorder {
+        if let Some(recorder) = recorder.as_ref().filter(|_| record_stream) {
             let (headers, body) = recorded_network_request(params)?;
             recorder.request(headers, &body).await?;
         }
@@ -592,11 +631,11 @@ impl HostContext {
         request_id: &str,
         params: serde_json::Value,
     ) -> Result<serde_json::Value> {
-        let (request, cancellation, _) = self.request(request_id, &params, false).await?;
+        let (request, cancellation, recorder) = self.request(request_id, &params, false).await?;
         let request = request.timeout(Duration::from_secs(60));
         let response = tokio::select! {
             _ = cancellation.cancelled() => return Err(Error::Cancelled),
-            response = request.send() => response?,
+            response = CallRecorder::send(recorder.as_ref(), request.send()) => response?,
         };
         let status = response.status().as_u16();
         if response
@@ -634,11 +673,16 @@ impl HostContext {
         let (request, cancellation, recorder) = self.request(request_id, &params, true).await?;
         let response = tokio::select! {
             _ = cancellation.cancelled() => return Err(Error::Cancelled),
-            response = request.send() => response?,
+            response = CallRecorder::send(recorder.as_ref(), request.send()) => response?,
         };
         let status = response.status().as_u16();
         if let Some(recorder) = &recorder {
-            recorder.response_headers(status).await?;
+            recorder
+                .response_headers(
+                    status,
+                    crate::provider::failure::retry_after(response.headers()),
+                )
+                .await?;
         }
         let headers = header_map(&response);
         let (sender, receiver) = mpsc::channel::<Result<String>>(256);
@@ -704,7 +748,7 @@ impl HostContext {
         self.streams
             .lock()
             .await
-            .insert(stream_id.clone(), Arc::new(Mutex::new(receiver)));
+            .insert(stream_id.clone(), StreamLines::new(receiver));
         Ok(serde_json::json!({
             "streamId": stream_id,
             "status": status,
@@ -721,34 +765,12 @@ impl HostContext {
             .get(stream_id)
             .cloned()
             .ok_or_else(|| Error::Protocol(format!("unknown plugin stream: {stream_id}")))?;
-        let mut receiver = lines_handle.lock().await;
-        let mut lines = Vec::new();
-        match receiver.recv().await {
-            Some(Ok(line)) => lines.push(line),
-            Some(Err(error)) => {
-                drop(receiver);
-                self.streams.lock().await.remove(stream_id);
-                return Err(error);
-            }
-            None => {
-                drop(receiver);
-                self.streams.lock().await.remove(stream_id);
-                return Ok(serde_json::json!({ "lines": [], "done": true }));
-            }
+        let result = lines_handle.lock().await.read().await;
+        if !matches!(&result, Ok(lines) if !lines.is_empty()) {
+            self.streams.lock().await.remove(stream_id);
         }
-        // 把已就绪的行一并带走,减少往返。
-        while lines.len() < 256 {
-            match receiver.try_recv() {
-                Ok(Ok(line)) => lines.push(line),
-                Ok(Err(error)) => {
-                    drop(receiver);
-                    self.streams.lock().await.remove(stream_id);
-                    return Err(error);
-                }
-                Err(_) => break,
-            }
-        }
-        Ok(serde_json::json!({ "lines": lines, "done": false }))
+        let lines = result?;
+        Ok(serde_json::json!({ "lines": lines, "done": lines.is_empty() }))
     }
 }
 
@@ -840,7 +862,6 @@ mod tests {
             Arc::new(InvocationState {
                 run: None,
                 scope: "test".into(),
-                connect_timeout: None,
                 cancellation: CancellationToken::new(),
                 recorder: Some(recorder),
                 recorder_claimed: AtomicBool::new(false),
@@ -981,7 +1002,7 @@ mod tests {
 
         assert!(first_recorder.is_some());
         assert!(second_recorder.is_none());
-        recorder.response_headers(200).await.unwrap();
+        recorder.response_headers(200, None).await.unwrap();
         recorder
             .response_chunk(b"data: {\"type\":\"response.created\"}\n\n")
             .await
@@ -1021,11 +1042,20 @@ mod tests {
 
     #[tokio::test]
     async fn detailed_auth_retry_records_both_network_attempts() {
-        let (_directory, store, recorder) = recorder(true, "auth-retry").await;
+        use crate::network::{ConnectionAttempt, ConnectionPhase};
+        let (_directory, store, mut recorder) = recorder(true, "auth-retry").await;
+        let connection = Arc::new(ConnectionAttempt::new(Duration::from_secs(5)));
+        recorder.connection = Some(connection.clone());
         let host = host_with_recorder(store.clone(), recorder.clone()).await;
         let params = network_params();
         let _ = host.request("invocation", &params, true).await.unwrap();
-        recorder.response_headers(401).await.unwrap();
+        recorder.response_headers(401, None).await.unwrap();
+        assert!(matches!(
+            connection.phase(),
+            ConnectionPhase::Rejected { status: 401, .. }
+        ));
+        let (_, _, auxiliary) = host.request("invocation", &params, false).await.unwrap();
+        assert!(auxiliary.is_none());
         recorder.response_chunk(b"unauthorized").await.unwrap();
 
         // A fresh provider invocation after credential rotation claims its recorder again.
@@ -1033,12 +1063,13 @@ mod tests {
             .restart_for_auth_retry("unauthorized")
             .await
             .unwrap();
+        assert!(matches!(connection.phase(), ConnectionPhase::Waiting));
         let retry_host = host_with_recorder(store.clone(), recorder.clone()).await;
         let _ = retry_host
             .request("invocation", &params, true)
             .await
             .unwrap();
-        recorder.response_headers(200).await.unwrap();
+        recorder.response_headers(200, None).await.unwrap();
         recorder.response_chunk(b"success").await.unwrap();
         recorder.completed(FinishReason::Stop).await.unwrap();
 
@@ -1076,7 +1107,7 @@ mod tests {
 
         let (_, _, observed) = host.request("invocation", &params, true).await.unwrap();
         assert!(observed.is_some());
-        recorder.response_headers(204).await.unwrap();
+        recorder.response_headers(204, None).await.unwrap();
         recorder.response_chunk(response).await.unwrap();
         recorder.completed(FinishReason::Stop).await.unwrap();
 

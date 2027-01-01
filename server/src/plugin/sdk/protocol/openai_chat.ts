@@ -1,5 +1,17 @@
 import type { JsonValue, PluginContext } from "../plugin.ts";
-import { type LlmContentPart, type LlmReplayState, type LlmRequest, type ModelEvent, type ModelUsage, type ProviderOutput, ProviderRefusal, streamError, streamPayloads } from "../provider.ts";
+import {
+  type LlmContentPart,
+  type LlmReplayState,
+  type LlmRequest,
+  type ModelEvent,
+  type ModelUsage,
+  openAiToolArguments,
+  openAiToolIdentity,
+  type ProviderOutput,
+  ProviderRefusal,
+  streamError,
+  streamPayloads,
+} from "../provider.ts";
 
 /** 本协议产生的回放状态种类;与宿主内置 Chat Provider 一致,可互相回放。 */
 export const REPLAY_KIND = "openai_chat";
@@ -193,6 +205,13 @@ function updateUsage(previous: ModelUsage | null, value: unknown): ModelUsage | 
   return Object.values(counts).some((value) => value !== null) ? counts : null;
 }
 
+function isUsageTrailer(chunk: Record<string, unknown>, choice: Record<string, unknown>): boolean {
+  const delta = record(choice.delta);
+  return record(chunk.usage) !== null && Array.isArray(chunk.choices) && chunk.choices.length === 1 &&
+    delta !== null && Object.keys(delta).length === 0 && choice.finish_reason == null &&
+    Object.keys(choice).every((key) => key === "index" || key === "delta" || key === "finish_reason");
+}
+
 function mapFinish(reason: string, hasTools: boolean): "stop" | "length" | "tool-use" {
   if (reason === "tool_calls" || reason === "function_call") return "tool-use";
   if (reason === "length") return "length";
@@ -259,7 +278,14 @@ export async function streamOpenAiChat(
       throw error;
     }
     const choice = Array.isArray(value.choices) ? record(value.choices[0]) : null;
-    if (!choice || finish === "length") continue;
+    if (!choice) continue;
+    const finishReason = text(choice.finish_reason);
+    if (finishReason === "error") {
+      if (finalUsage !== null) output.emit({ type: "usage", usage: finalUsage });
+      throw streamError("OpenAI Chat", choice) ?? new Error("OpenAI Chat stream reported finish_reason=error");
+    }
+    if (finish === "length") continue;
+    if (finish === "tool-use" && isUsageTrailer(value, choice)) continue;
     const delta = record(choice.delta) ?? {};
     if (finish !== null && (tools.size > 0 || (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0))) {
       throw new Error("OpenAI Chat received a choice after its finish reason");
@@ -290,13 +316,14 @@ export async function streamOpenAiChat(
         const toolDelta = record(rawTool);
         if (!toolDelta) continue;
         const index = count(toolDelta.index) ?? position;
-        const fn = record(toolDelta.function) ?? {};
+        const fn = record(toolDelta.function);
+        if (toolDelta.function != null && !fn) throw new Error("OpenAI Chat tool function must be an object");
         for (
           const event of updateTool(
             index,
-            text(toolDelta.id),
-            text(fn.name),
-            text(fn.arguments),
+            openAiToolIdentity("id", toolDelta.id),
+            openAiToolIdentity("name", fn?.name),
+            openAiToolArguments(fn?.arguments),
             tools,
           )
         ) {
@@ -304,11 +331,11 @@ export async function streamOpenAiChat(
         }
       }
     }
-    const finishReason = text(choice.finish_reason);
     if (finishReason === "content_filter" && tools.size > 0) {
       throw new ProviderRefusal("OpenAI Chat filtered a tool call");
     }
-    if (finishReason !== null) finish = mapFinish(finishReason, tools.size > 0);
+    // Blank reasons mark intermediate chunks, including partial tool arguments.
+    if (finishReason?.trim()) finish = mapFinish(finishReason, tools.size > 0);
   }
 
   if (thinkingOpen) output.emit({ type: "thinking-end" });

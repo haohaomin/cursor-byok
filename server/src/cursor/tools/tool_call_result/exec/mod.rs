@@ -83,7 +83,10 @@ pub(crate) fn from_exec(
         }
         (Some(Tool::McpToolCall(tool)), Message::McpResult(result)) => {
             if matches!(pending.stage, ExecStage::Direct) {
-                tool.args = Some(interaction::mcp_meta_args(call, &pending.context)?);
+                tool.args = Some(interaction::mcp_meta_args(
+                    call,
+                    &pending.context.mcp_routes,
+                )?);
             }
             tool.result = Some(render::mcp(result)?);
         }

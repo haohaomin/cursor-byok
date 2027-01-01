@@ -6,6 +6,11 @@ use crate::{Error, Result};
 
 use super::Store;
 
+mod conversations;
+mod interrupted;
+pub(crate) use conversations::ConversationStorage;
+pub(crate) use interrupted::InterruptedRuns;
+
 #[cfg(test)]
 mod tests;
 

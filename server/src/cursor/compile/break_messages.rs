@@ -6,6 +6,7 @@ use chrono_tz::Tz;
 
 use crate::{
     cursor::{
+        client_path,
         prompting::{Mode, PromptCompiler},
         protocol::{input_ids, proto::agent::v1 as pb},
         services::blob_sync::BlobSynchronizer,
@@ -444,34 +445,21 @@ pub(super) fn ide_state(user: &pb::UserMessage) -> Option<&pb::invocation_contex
         })
 }
 
-pub(super) fn ide_file_path(file: &pb::invocation_context::ide_state::File) -> &str {
-    if file.path.trim().is_empty() {
-        file.relative_path.as_deref().unwrap_or_default()
-    } else {
-        &file.path
-    }
-}
-
 fn append_ide_file(
     output: &mut String,
     file: &pb::invocation_context::ide_state::File,
     focused: bool,
     compare: bool,
 ) {
-    let path = ide_file_path(file);
+    let (path, relative) = client_path::ide_paths(file);
     // A retry must find the original runtime message, including the first
     // spelling of the file name. Only the identity projection uses this key.
-    let key = compare.then(|| crate::cursor::client_path::comparison_key(path));
+    let key = compare.then(|| client_path::comparison_key(path));
     let name = context::neutralize_prompt_body(key.as_deref().unwrap_or(path));
     output.push_str(&format!("- {name} ("));
-    // A workspace display name can differ from the directory on disk.
-    if let Some(relative) = file
-        .relative_path
-        .as_deref()
-        .filter(|r| !r.trim().is_empty() && *r != path)
-    {
+    if let Some(relative) = relative {
         let key = compare
-            .then(|| crate::cursor::client_path::relative_key(path, relative))
+            .then(|| client_path::relative_key(path, relative))
             .flatten();
         let name = context::neutralize_prompt_body(key.as_deref().unwrap_or(relative));
         output.push_str(&format!("relative path: {name}, "));

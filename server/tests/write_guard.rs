@@ -341,8 +341,61 @@ async fn whole_file_write_refuses_changes_unseen_by_the_model() {
 }
 
 #[tokio::test]
+async fn targeted_edits_reject_overlapping_matches_before_writing() {
+    for (before, old) in [
+        ("aaa", "aa"),
+        ("ababa", "aba"),
+        ("哈哈哈", "哈哈"),
+        ("A\r\nA\r\nA", "A\nA"),
+    ] {
+        check_edit_refused(before, old, "X", false, "not unique").await;
+    }
+}
+
+#[tokio::test]
+async fn targeted_edits_reject_unchanged_text_before_writing() {
+    check_edit_refused("abc", "b", "b", false, "must be different").await;
+    check_edit_refused("A\r\nB", "A\nB", "A\r\nB", false, "must be different").await;
+    check_edit_refused("aa aa", "aa", "aa", true, "must be different").await;
+}
+
+async fn check_edit_refused(before: &str, old: &str, new: &str, all: bool, reason: &str) {
+    for (name, mut args, text) in [
+        (
+            "StrReplace",
+            json!({"path":"a","replace_all":all}),
+            before.to_owned(),
+        ),
+        (
+            "EditNotebook",
+            json!({"target_notebook":"a.ipynb","cell_idx":0,"is_new_cell":false}),
+            json!({"cells":[{"source":[before]}]}).to_string(),
+        ),
+    ] {
+        args["old_string"] = json!(old);
+        args["new_string"] = json!(new);
+        let (runtime, read) = start(name, args).await;
+        let mut reply = text_reply(&text, false);
+        reply.total_lines = 0;
+        let event = codec::client_event(&read_reply(read.id, reply), &runtime)
+            .await
+            .unwrap();
+        let codec::ClientExecEvent::Completed(failure) = event else {
+            panic!("{name} attempted a write for {old:?} in {before:?}")
+        };
+        assert!(failure.result().is_error);
+        assert!(
+            failure.result().content.contains(reason),
+            "{name}: {:?}",
+            failure.result().content
+        );
+    }
+}
+
+#[tokio::test]
 async fn targeted_edits_preserve_line_endings_outside_the_match() {
     for (before, old, new, expected) in [
+        ("aaaaa", "aa", "X", "XXa"),
         ("old\r", "old", "new", "new\r"),
         ("\r\n\r\n尾", "\n", "x\n", "x\r\nx\r\n尾"),
         ("old\r\n尾", "old", "one\ntwo", "one\r\ntwo\r\n尾"),
@@ -676,6 +729,35 @@ async fn terminal_read_hint_compares_windows_separators_and_keeps_the_await_path
             Some("/p/t/007.txt"),
         ),
         ("/p/t", "././terminals/42", "", Some("/p/t/42.txt")),
+        (
+            "/p/t",
+            "terminals/./007",
+            "/work/terminals/007",
+            Some("/p/t/007.txt"),
+        ),
+        (
+            "/p/t",
+            "terminals/42",
+            "./terminals/././42",
+            Some("/p/t/42.txt"),
+        ),
+        (
+            "/p/t",
+            "./terminals/./42",
+            "/work/terminals/./42",
+            Some("/p/t/42.txt"),
+        ),
+        (
+            r"C:\t",
+            r".\terminals\.\42",
+            "D:/work/terminals/42",
+            Some(r"C:\t\42.txt"),
+        ),
+        ("/p/t", "terminals/../42", "", None),
+        ("/p/t", "terminals/.//42", "", None),
+        ("/p/t", "terminals/./42", "/work/other/./42", None),
+        ("/p/t", "terminals/./42", "/work/terminals/./43", None),
+        ("/p/t", "terminals/./42.txt", "", None),
         (
             "/p/t",
             "terminals/42",
@@ -1156,6 +1238,11 @@ async fn read_recounts_cr_lines_only_when_the_client_returned_the_complete_file(
         ("一\r二🙂\r三", 1, 18, -2, 1, "二🙂", 3, 2, 2),
         ("一\r二🙂\r三", 1, 18, 1, 1, "一", 3, 1, 1),
         ("一\r二🙂\r三", 1, 18, -1, 1, "三", 3, 3, 3),
+        // The CLI decodes UTF-16/32 and folds CRLF before returning the LF window.
+        ("A\rB\nC", 2, 6, -2, 2, "B\nC", 3, 2, 3),
+        ("A\rB\nC", 2, 9, 1, 2, "A\rB", 3, 1, 2),
+        ("A\rB\rC", 1, 12, -2, 1, "B", 3, 2, 2),
+        ("A\rB\rC", 1, 24, -1, 1, "C", 3, 3, 3),
         ("one\rtwo\rthree", 1, 13, 1, 1, "one", 3, 1, 1),
         ("one\rtwo\rthree\r", 1, 14, -1, 1, "", 4, 4, 4),
         ("one\rtwo\nthree", 2, 13, 1, 2, "one\rtwo", 3, 1, 2),
@@ -1174,6 +1261,7 @@ async fn read_recounts_cr_lines_only_when_the_client_returned_the_complete_file(
         .await;
         assert!(!result.is_error);
         assert_eq!(result.content, expected);
+        assert_eq!(card.file_size, size as u32);
         assert_eq!(
             card.output,
             Some(pb::read_tool_success::Output::Content(expected.into()))

@@ -166,7 +166,7 @@ impl CheckpointBuilder {
             owner.changed = true;
         }
         for owner in turns.into_iter().filter(|owner| owner.changed) {
-            let id = super::turns::persist_turn(&self.sync, &owner.turn).await?;
+            let id = super::turns::persist_turn(&self.sync, &owner.turn, None).await?;
             if owner.index == self.base.turns.len() {
                 self.base.turns.push(id.as_bytes().to_vec());
             } else {

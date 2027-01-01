@@ -81,6 +81,44 @@ fn map_sse_error(
     }
 }
 
+// Empty SSE messages and pings carry no delta. Keep other named events
+// intact so an empty error or completion still fails JSON decoding.
+fn openai_event_data(event: &eventsource_stream::Event) -> Option<&str> {
+    let data = event.data.trim_matches([' ', '\t', '\r', '\n']);
+    match event.event.as_str() {
+        "message" | "ping" if data.is_empty() => None,
+        "message" => Some(data),
+        _ => Some(&event.data),
+    }
+}
+
+// A delta may omit an identity field or send a null placeholder. Other
+// non-string values must not silently inherit an earlier call's identity.
+fn openai_tool_identity<'a>(
+    field: &str,
+    value: Option<&'a serde_json::Value>,
+) -> Result<Option<&'a str>> {
+    match value {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(text)) => Ok(Some(text)),
+        Some(_) => Err(crate::Error::Provider(format!(
+            "OpenAI tool {field} must be a string"
+        ))),
+    }
+}
+
+// A missing field can leave earlier fragments intact. A malformed one must
+// never turn a call into {} or silently authorize a previous snapshot.
+fn openai_tool_arguments(value: Option<&serde_json::Value>) -> Result<Option<&str>> {
+    match value {
+        None => Ok(None),
+        Some(serde_json::Value::String(text)) => Ok(Some(text)),
+        Some(_) => Err(crate::Error::Provider(
+            "OpenAI tool arguments must be a JSON string".into(),
+        )),
+    }
+}
+
 fn provider_event_error(
     label: &str,
     value: &serde_json::Value,

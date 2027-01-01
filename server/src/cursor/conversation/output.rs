@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
 use prost::Message;
 use tokio::sync::{mpsc, oneshot};
-use tokio_util::sync::CancellationToken;
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
     cursor::{
@@ -26,21 +26,26 @@ use crate::{
         services::blob_sync::BlobSynchronizer,
         services::context_sync::RequestContextSynchronizer,
         tools::{
-            codec, compat,
+            codec,
             runtime::CursorToolRuntime,
             stream::ToolCallStream,
-            tool_call_result::{cancelled, ToolCompletion, ToolResultReceiver},
+            tool_call_result::{interrupted, ToolCompletion, ToolResultReceiver},
             ToolBatchState, ToolDispatcher,
         },
     },
     model::{ConversationId, ToolCall, ToolRoundId, Usage},
-    run::{CommandResult, CommitCause, RunEvent, RunFailure, RunHandle, RunOutcome, RunSession},
+    run::{
+        interruption::CANCELLED_TOOL_MESSAGE, CommandResult, CommitCause, RunEvent, RunFailure,
+        RunHandle, RunOutcome, RunSession,
+    },
     store::{Store, ToolRoundStatus},
     Error, Result,
 };
 
 use super::{CompiledMessages, ConversationRegistry, MessageDelivery, RunFinish, TransportFinish};
 use crate::cursor::transport::TransportHandle;
+
+const INTERRUPTED_PREVIEW: &str = "Model response was interrupted before tool execution.";
 
 pub struct ConversationOutput {
     handle: TransportHandle,
@@ -57,6 +62,7 @@ pub struct ConversationOutput {
     tool_runtime: CursorToolRuntime,
     tasks: super::task::Tasks,
     runtime_actions: mpsc::UnboundedReceiver<RuntimeAction>,
+    forwarding_input: TaskTracker,
     compiler: PromptCompiler,
     blob_sync: BlobSynchronizer,
     context_sync: RequestContextSynchronizer,
@@ -87,6 +93,7 @@ pub(crate) struct ConversationOutputDependencies {
     pub tool_runtime: CursorToolRuntime,
     pub tasks: super::task::Tasks,
     pub runtime_actions: mpsc::UnboundedReceiver<RuntimeAction>,
+    pub forwarding_input: TaskTracker,
     pub compiler: PromptCompiler,
     pub blob_sync: BlobSynchronizer,
     pub context_sync: RequestContextSynchronizer,
@@ -118,6 +125,7 @@ impl ConversationOutput {
             tool_runtime: runtime.tool_runtime,
             tasks: runtime.tasks,
             runtime_actions: runtime.runtime_actions,
+            forwarding_input: runtime.forwarding_input,
             compiler: runtime.compiler,
             blob_sync: runtime.blob_sync,
             context_sync: runtime.context_sync,
@@ -228,6 +236,7 @@ impl ConversationOutput {
         let mut response_thinking = String::new();
         let mut active_round = None::<ToolRoundId>;
         let mut active_tool_calls = HashSet::<String>::new();
+        let mut active_mcp_routes = self.context.exec.mcp_routes.clone();
         let mut interrupted_rounds = HashSet::<ToolRoundId>::new();
         let mut interrupted_tool_calls = HashSet::<String>::new();
         let mut final_checkpoint = None::<FinalCheckpoints>;
@@ -331,6 +340,10 @@ impl ConversationOutput {
                     return Err(Error::Protocol("tool result channel closed".into()));
                 }
                 Input::RuntimeAction(Some(action)) => {
+                    // Queued actions can still be rejected on replacement. Only
+                    // an action already taken by this loop needs protection.
+                    let _forwarding = (!matches!(*action, RuntimeAction::Steer(_)))
+                        .then(|| self.forwarding_input.token());
                     let state = InjectionState {
                         active_round: active_round.as_ref(),
                         active_tool_calls: &active_tool_calls,
@@ -398,9 +411,14 @@ impl ConversationOutput {
                         self.handle.emit(&events::summary_completed())?;
                     }
                     RunEvent::CycleInterrupted => {
+                        // A tool-only response has no interrupted text checkpoint.
+                        self.close_partial_tools(
+                            &mut calls,
+                            &mut presentation,
+                            INTERRUPTED_PREVIEW,
+                        )?;
                         response_text.clear();
                         response_thinking.clear();
-                        calls.clear();
                         streams.clear();
                         presentation.discard_model_output();
                         narration.discard();
@@ -421,7 +439,6 @@ impl ConversationOutput {
                         presentation.finish_model_attempt();
                         response_text.clear();
                         response_thinking.clear();
-                        calls.clear();
                         streams.clear();
                     }
                     RunEvent::TextStart => {}
@@ -571,6 +588,7 @@ impl ConversationOutput {
                         // forever for a result nothing will ever produce.
                         if completed_round.as_ref() != Some(&round_id) {
                             completed.clear();
+                            active_mcp_routes = self.context.exec.mcp_routes.clone();
                             completed_round = Some(round_id.clone());
                         }
                         interrupted_tool_calls.clear();
@@ -829,7 +847,12 @@ impl ConversationOutput {
                                 {
                                     continue;
                                 }
-                                let completion = cancelled(call);
+                                let completion = interrupted(
+                                    call,
+                                    self.context.dynamic_tools.get(&call.name),
+                                    &active_mcp_routes,
+                                    CANCELLED_TOOL_MESSAGE,
+                                )?;
                                 self.handle
                                     .emit(&codec::tool_completed(call, &completion))?;
                                 presentation.tool_completed(&completion);
@@ -842,7 +865,7 @@ impl ConversationOutput {
                             self.close_partial_tools(
                                 &mut calls,
                                 &mut presentation,
-                                "Model response was interrupted before tool execution.",
+                                INTERRUPTED_PREVIEW,
                             )?;
                             narration.tools_finished(&self.handle, &mut presentation)?;
                             presentation.finish_model_attempt();
@@ -1065,9 +1088,9 @@ impl ConversationOutput {
                                     self.inputs
                                         .mark_seen(format!("user-message:{}", user.message_id));
                                 }
-                                // The Cursor interaction stays open while detached Tasks
-                                // still owe results, even when this model Run is finished.
-                                if !self.tasks.has_pending() {
+                                // A continuation still owes the client a delivery
+                                // receipt or a detached Task result.
+                                if !self.tasks.has_pending() && !self.inputs.has_pending() {
                                     self.handle.emit(&events::turn_ended(turn_usage))?;
                                 }
                                 self.checkpoint
@@ -1091,6 +1114,11 @@ impl ConversationOutput {
                             }
                             RunOutcome::Failed(failure) => {
                                 self.abort_execs().await;
+                                self.close_partial_tools(
+                                    &mut calls,
+                                    &mut presentation,
+                                    INTERRUPTED_PREVIEW,
+                                )?;
                                 Ok(RunFinish::Transport(TransportFinish::Failed(cursor_error(
                                     failure,
                                 ))))
@@ -1113,7 +1141,13 @@ impl ConversationOutput {
                 call.arguments = serde_json::from_str(&call.arguments_text)
                     .unwrap_or_else(|_| serde_json::json!({}));
             }
-            let completion = compat::failure_with_message(&call, message.into());
+            // Match the preview's tool type even when the model never finished its arguments.
+            let completion = interrupted(
+                &call,
+                self.context.dynamic_tools.get(&call.name),
+                &self.context.exec.mcp_routes,
+                message,
+            )?;
             self.handle
                 .emit(&codec::tool_completed(&call, &completion))?;
             presentation.tool_completed(&completion);

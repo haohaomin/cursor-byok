@@ -222,11 +222,7 @@ impl PluginRuntime {
             Some(asset) => PluginRuntimeStatus::uninitialized(asset),
             None => PluginRuntimeStatus::unsupported(),
         };
-        match tokio::fs::remove_dir_all(&self.inner.root).await {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
+        installation::remove_directory(&self.inner.root).await?;
         Ok(self.status())
     }
 

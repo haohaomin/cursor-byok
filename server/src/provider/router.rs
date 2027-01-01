@@ -146,9 +146,9 @@ impl Provider for ProviderRouter {
                         allowed_body_fields: None,
                     };
                     let (client, generation) = if crate::network::is_websocket_url(&config.request_url) {
-                        clients.websocket_client(request_timeout, invocation.call_state.connect_timeout).await?
+                        clients.websocket_client(request_timeout, invocation.call_state.connection.as_deref()).await?
                     } else {
-                        (clients.provider_client(request_timeout, invocation.call_state.connect_timeout).await?,0)
+                        (clients.provider_client(request_timeout, invocation.call_state.connection.as_deref()).await?,0)
                     };
                     let provider = build_observed(&config, recorder.clone(), client, generation)?;
                     (recorder, guard, provider.stream(routed, cancellation.clone()))
@@ -170,7 +170,7 @@ impl Provider for ProviderRouter {
                     Ok(None) => break,
                     Err(_) => {
                         let elapsed_ms = stream_started.elapsed().as_millis() as u64;
-                        let error = stream_idle_timeout_error(stream_idle_timeout);
+                        let error = stream_idle_timeout_error(stream_idle_timeout, recorder.connection.as_deref());
                         tracing::warn!(
                             error = %error,
                             elapsed_ms,
@@ -215,7 +215,7 @@ impl Provider for ProviderRouter {
                         yield event;
                     }
                     Err(error) => {
-                        let error = normalize_provider_stream_error(error, request_timeout, invocation.call_state.connect_timeout);
+                        let error = normalize_provider_stream_error(error, request_timeout, recorder.connection.as_deref());
                         tracing::debug!(
                             error = %error,
                             elapsed_ms,
@@ -303,7 +303,7 @@ async fn start_recorder(
     request_url: &str,
     model_id: &str,
 ) -> Result<CallRecorder> {
-    let recorder = CallRecorder::start(
+    let mut recorder = CallRecorder::start(
         store.clone(),
         NewLlmCall {
             alias: invocation.call_state.alias_attempt.clone(),
@@ -326,6 +326,7 @@ async fn start_recorder(
         },
     )
     .await?;
+    recorder.connection = invocation.call_state.connection.clone();
     Ok(recorder)
 }
 
@@ -376,32 +377,44 @@ async fn next_provider_event(
     tokio::time::timeout(idle_timeout, stream.next()).await
 }
 
-fn stream_idle_timeout_error(idle_timeout: Duration) -> Error {
-    super::failure::ProviderFailure::transient(format!(
-        "provider stream idle timeout: no events received for {} seconds ({} minutes)",
-        idle_timeout.as_secs(),
-        idle_timeout.as_secs() / 60
-    ))
+fn stream_idle_timeout_error(
+    idle_timeout: Duration,
+    attempt: Option<&crate::network::ConnectionAttempt>,
+) -> Error {
+    super::failure::ProviderFailure::timeout(
+        attempt,
+        format!(
+            "provider stream idle timeout: no events received for {} seconds ({} minutes)",
+            idle_timeout.as_secs(),
+            idle_timeout.as_secs() / 60
+        ),
+    )
     .into()
 }
 
-fn request_timeout_error(request_timeout: Duration) -> Error {
-    super::failure::ProviderFailure::transient(format!(
-        "provider request timed out after {} seconds ({} minutes)",
-        request_timeout.as_secs(),
-        request_timeout.as_secs() / 60
-    ))
+fn request_timeout_error(
+    request_timeout: Duration,
+    attempt: Option<&crate::network::ConnectionAttempt>,
+) -> Error {
+    super::failure::ProviderFailure::timeout(
+        attempt,
+        format!(
+            "provider request timed out after {} seconds ({} minutes)",
+            request_timeout.as_secs(),
+            request_timeout.as_secs() / 60
+        ),
+    )
     .into()
 }
 
 fn normalize_provider_stream_error(
     error: Error,
     request_timeout: Duration,
-    connect_timeout: Option<Duration>,
+    attempt: Option<&crate::network::ConnectionAttempt>,
 ) -> Error {
     match error {
         Error::Http(source) if source.is_connect() && source.is_timeout() => {
-            let message = match connect_timeout {
+            let message = match attempt.map(|a| a.timeout) {
                 Some(limit) if limit < request_timeout => {
                     format!("provider connection timed out after {limit:?}")
                 }
@@ -409,7 +422,9 @@ fn normalize_provider_stream_error(
             };
             super::failure::ProviderFailure::network(message).into()
         }
-        Error::Http(source) if source.is_timeout() => request_timeout_error(request_timeout),
+        Error::Http(source) if source.is_timeout() => {
+            request_timeout_error(request_timeout, attempt)
+        }
         Error::Http(source) if source.is_body() => {
             super::failure::ProviderFailure::transient(format!(
                 "provider stream transport failed while reading the response body: {}",
@@ -862,7 +877,8 @@ mod tests {
 
     #[test]
     fn timeout_errors_state_the_boundary_and_duration() {
-        let Error::Upstream(idle) = stream_idle_timeout_error(Duration::from_secs(30 * 60)) else {
+        let Error::Upstream(idle) = stream_idle_timeout_error(Duration::from_secs(30 * 60), None)
+        else {
             panic!("idle timeout must be a provider error");
         };
         assert_eq!(
@@ -870,7 +886,8 @@ mod tests {
             "provider stream idle timeout: no events received for 1800 seconds (30 minutes)"
         );
 
-        let Error::Upstream(request) = request_timeout_error(Duration::from_secs(60 * 60)) else {
+        let Error::Upstream(request) = request_timeout_error(Duration::from_secs(60 * 60), None)
+        else {
             panic!("request timeout must be a provider error");
         };
         assert_eq!(

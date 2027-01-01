@@ -54,14 +54,33 @@ async fn abort_command_cancels_the_run_and_closes_output() {
 
 #[tokio::test]
 async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_partial_output() {
+    assert_retry_closes_task(
+        "partial ",
+        "Model response was interrupted before tool execution.",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn provider_failure_retries_from_the_current_checkpoint_with_only_task_previews() {
+    assert_retry_closes_task(
+        "",
+        "Model attempt failed before tool completion: stream disconnected",
+    )
+    .await;
+}
+
+async fn assert_retry_closes_task(partial: &str, expected_error: &str) {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
-    provider.push_results(vec![
-        Ok(ModelEvent::Start {
-            model_call_id: "attempt-0".into(),
-        }),
-        Ok(ModelEvent::TextStart),
-        Ok(ModelEvent::TextDelta("partial ".into())),
+    let mut first = vec![Ok(ModelEvent::Start {
+        model_call_id: "attempt-0".into(),
+    })];
+    if !partial.is_empty() {
+        first.push(Ok(ModelEvent::TextStart));
+        first.push(Ok(ModelEvent::TextDelta(partial.into())));
+    }
+    first.extend([
         Ok(ModelEvent::ToolCallStart {
             index: 0,
             call_id: "failed-tool".into(),
@@ -71,8 +90,18 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
             index: 0,
             delta: "{\"path\":".into(),
         }),
+        Ok(ModelEvent::ToolCallStart {
+            index: 1,
+            call_id: "failed-task".into(),
+            name: "Task".into(),
+        }),
+        Ok(ModelEvent::ToolCallArgumentsDelta {
+            index: 1,
+            delta: r#"{"description":"Calculate A","prompt":"37*19"}"#.into(),
+        }),
         Err(Error::Provider("stream disconnected".into())),
     ]);
+    provider.push_results(first);
     provider.push(vec![
         ModelEvent::Start {
             model_call_id: "attempt-1".into(),
@@ -106,6 +135,7 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
     let mut seqno = 1;
     let mut text = String::new();
     let mut failed_tool_completed = false;
+    let mut failed_tasks = 0;
     loop {
         let frame = tokio::time::timeout(std::time::Duration::from_secs(60), output.recv())
             .await
@@ -140,16 +170,43 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
                         if completed.call_id == "failed-tool" =>
                     {
                         let tool = completed.tool_call.expect("failed tool completion");
+                        assert!(matches!(
+                            tool.tool,
+                            Some(pb::tool_call::Tool::ReadToolCall(_))
+                        ));
                         failed_tool_completed = tool.completed_at_ms.is_some();
+                    }
+                    Some(pb::interaction_update::Message::ToolCallCompleted(completed))
+                        if completed.call_id == "failed-task" =>
+                    {
+                        assert_eq!(completed.model_call_id, "attempt-0");
+                        let card = completed.tool_call.unwrap();
+                        assert_eq!(card.tool_call_id.as_deref(), Some("failed-task"));
+                        assert!(card.completed_at_ms.is_some());
+                        let Some(pb::tool_call::Tool::TaskToolCall(task)) = card.tool else {
+                            panic!("retry must close the original Task card");
+                        };
+                        assert_eq!(task.args.unwrap().description, "Calculate A");
+                        let Some(pb::task_result::Result::Error(error)) =
+                            task.result.unwrap().result
+                        else {
+                            panic!("unexecuted task must report an error");
+                        };
+                        assert_eq!(error.error, expected_error);
+                        failed_tasks += 1;
                     }
                     _ => {}
                 }
+            }
+            Some(pb::agent_server_message::Message::ExecServerMessage(_)) => {
+                panic!("a failed model attempt must not execute tools");
             }
             _ => {}
         }
     }
 
-    assert_eq!(text, "partial completed");
+    assert_eq!(text, format!("{partial}completed"));
+    assert_eq!(failed_tasks, 1);
     assert!(
         failed_tool_completed,
         "failed attempt must terminate its partial tool card"
@@ -164,22 +221,33 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
     assert_eq!(requests[0].prompt, requests[1].prompt);
     assert_eq!(requests[0].model, requests[1].model);
     assert!(requests[1].history.starts_with(&requests[0].history));
-    assert!(requests[1].history.iter().any(|message| {
-        matches!(&message.content, cursor_server::model::ProjectedContent::Assistant { text, calls, .. }
-            if text == "partial " && calls.is_empty())
-    }));
+    if partial.is_empty() {
+        assert_eq!(requests[1].history, requests[0].history);
+    } else {
+        assert!(requests[1].history.iter().any(|message| {
+            matches!(&message.content, cursor_server::model::ProjectedContent::Assistant { text, calls, .. }
+                if text == partial && calls.is_empty())
+        }));
+    }
     let messages = store
         .load_current_messages(&cursor_server::model::ConversationId::new(
             "protocol-failed-conversation",
         ))
         .await
         .unwrap();
-    assert!(messages.iter().any(|message| {
-        matches!(&message.content, MessageContent::Assistant { text, .. } if text == "completed")
-    }));
-    assert!(messages.iter().any(|message| {
-        matches!(&message.content, MessageContent::Assistant { text, .. } if text.contains("partial"))
-    }));
+    let replies = messages
+        .iter()
+        .filter_map(|message| match &message.content {
+            MessageContent::Assistant { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let expected = if partial.is_empty() {
+        vec!["completed"]
+    } else {
+        vec![partial, "completed"]
+    };
+    assert_eq!(replies, expected);
 }
 
 #[tokio::test]

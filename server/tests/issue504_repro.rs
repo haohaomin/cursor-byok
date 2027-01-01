@@ -523,6 +523,60 @@ async fn child_after_turn_end_matches_text_first_decoded_during_a_live_followup(
 }
 
 #[tokio::test]
+async fn replay_after_turn_end_can_omit_an_old_note_filtered_on_reconnect() {
+    let provider = fake_provider::FakeProvider::default();
+    for id in ["first", "next", "duplicate"] {
+        provider.push(response(id, None));
+    }
+    let task = |text: &str, note_ids: &[&str]| {
+        let mut request = action("", text);
+        let Some(pb::conversation_action::Action::UserMessageAction(batch)) = &mut request.action
+        else {
+            unreachable!()
+        };
+        for id in note_ids {
+            batch.prepend_user_messages.push(pb::UserMessage {
+                message_id: (*id).into(),
+                text: format!("NOTE_{id}"),
+                ..Default::default()
+            });
+        }
+        request
+    };
+    let role = Some("generalPurpose".into());
+    let (_dir, registry, mut first) =
+        setup_run(&provider, task("SEED_504", &["old"]), role.clone()).await;
+    first.finish().await;
+    let mut child = Client::open(&registry, "another-task").await;
+    child
+        .send(run_request(
+            "another-task",
+            task("FOLLOW_504", &["a", "old", "b"]),
+            None,
+            role,
+            vec![],
+        ))
+        .await;
+    child
+        .replay_after_turn_end(pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::ConversationAction(task(
+                "FOLLOW_504",
+                &["a", "b"],
+            ))),
+        })
+        .await;
+    registry.shutdown().await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2, "child started a duplicate turn");
+    assert_eq!(child.checkpoint.unwrap().turns.len(), 2);
+    assert!(requests[1].history.starts_with(&requests[0].history));
+    let history = serde_json::to_string(&requests[1].history).unwrap();
+    for marker in ["SEED_504", "FOLLOW_504", "NOTE_old", "NOTE_a", "NOTE_b"] {
+        assert_eq!(history.matches(marker).count(), 1);
+    }
+}
+
+#[tokio::test]
 async fn child_after_turn_end_ignores_changes_to_older_acknowledged_bubbles() {
     let provider = fake_provider::FakeProvider::default();
     provider.push_pending();
@@ -1154,6 +1208,8 @@ async fn duplicate_input(replay: Replay) {
     registry.shutdown().await;
 }
 
+#[path = "issue504_repro/selection_replay.rs"]
+mod selection_replay;
 #[path = "issue504_repro/turn_handoff.rs"]
 mod turn_handoff;
 

@@ -22,22 +22,18 @@ pub(crate) async fn send_once(
 ) -> Result<Attempt> {
     let response = tokio::select! {
         _ = cancellation.cancelled() => return Ok(Attempt::Cancelled),
-        response = request.json(payload).send() => response,
+        response = CallRecorder::send(recorder, request.json(payload).send()) => response,
     }?;
+    let status = response.status();
+    let retry_after = super::failure::retry_after(response.headers());
     if let Some(recorder) = recorder {
         recorder
-            .response_headers(response.status().as_u16())
+            .response_headers(status.as_u16(), retry_after)
             .await?;
     }
-    if response.status().is_success() {
+    if status.is_success() {
         return Ok(Attempt::Response(response));
     }
-    let status = response.status();
-    let retry_after = response
-        .headers()
-        .get(reqwest::header::RETRY_AFTER)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| super::failure::retry_after_seconds(value, std::time::SystemTime::now()));
     let body = tokio::select! {
         _ = cancellation.cancelled() => return Ok(Attempt::Cancelled),
         bytes = response.bytes() => match bytes {
@@ -63,10 +59,41 @@ pub(crate) async fn send_once(
 fn rejected_tool<'a>(payload: &'a Value, body: &str) -> Option<&'a str> {
     let tools = payload.get("tools")?.as_array()?;
     let error: Value = serde_json::from_str(body).ok()?;
-    rejected_tool_name(error.get("error")?, |index| {
+    let error = error.get("error")?;
+    if let Some(encoded) = error.as_str() {
+        let tool = tools.get(chat_parameter_index(encoded)?)?;
+        return safe_tool_name(tool.get("function")?.get("name")?.as_str()?);
+    }
+    rejected_tool_name(error, |index| {
         let tool = tools.get(index)?;
         tool.get("function").unwrap_or(tool).get("name")?.as_str()
     })
+}
+
+// LM Studio Chat serializes a list of validation errors inside the error
+// string. Only attribute them when every path names the same function.
+fn chat_parameter_index(encoded: &str) -> Option<usize> {
+    let issues: Vec<Value> = serde_json::from_str(encoded).ok()?;
+    let mut index = None;
+    for issue in issues {
+        let [number, function, parameters, field, rest @ ..] =
+            issue.get("path")?.as_array()?.as_slice()
+        else {
+            return None;
+        };
+        let current = usize::try_from(number.as_u64()?).ok()?;
+        if issue.get("code")? != "invalid_type"
+            || function != "function"
+            || parameters != "parameters"
+            || !field.is_string()
+            || !rest.iter().all(|part| part.is_string() || part.is_u64())
+            || index.is_some_and(|previous| previous != current)
+        {
+            return None;
+        }
+        index = Some(current);
+    }
+    index
 }
 
 pub(super) fn rejected_tool_name<'a>(
@@ -87,7 +114,10 @@ pub(super) fn rejected_tool_name<'a>(
     if !index.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let name = name_at(index.parse().ok()?)?;
+    safe_tool_name(name_at(index.parse().ok()?)?)
+}
+
+fn safe_tool_name(name: &str) -> Option<&str> {
     (!name.is_empty()
         && name.len() <= 128
         && name
@@ -139,6 +169,44 @@ mod tests {
         assert!(!failure.to_string().contains("Other"));
         assert!(!failure.message.contains("context_length_exceeded"));
         assert!(!failure.is_retryable());
+    }
+
+    #[test]
+    fn chat_validation_errors_name_only_one_unambiguous_sent_function() {
+        use serde_json::json;
+        let request = json!({"tools":[
+            {"type":"function","function":{"name":"Other"}},
+            {"type":"function","function":{"name":"mcp_probe_z","description":"private"}},
+            {"type":"function","function":{"name":"bad\nname"}},
+            {"type":"function","name":"Flat"}
+        ]});
+        let lookup = |issues: Value| {
+            rejected_tool(&request, &json!({"error":issues.to_string()}).to_string())
+        };
+        let issue = |path: Value| json!({"code":"invalid_type","path":path,"message":"Required"});
+        let missing = issue(json!([1, "function", "parameters", "properties"]));
+        let required = issue(json!([1, "function", "parameters", "required", 0]));
+        assert_eq!(lookup(json!([missing])), Some("mcp_probe_z"));
+        assert_eq!(lookup(json!([missing, required])), Some("mcp_probe_z"));
+        let other = issue(json!([0, "function", "parameters", "properties"]));
+        assert_eq!(lookup(json!([missing, other])), None);
+        for path in [
+            json!([1, "message", "parameters", "properties"]),
+            json!([1, "function", "arguments", "properties"]),
+            json!(["1", "function", "parameters", "properties"]),
+            json!([1, "function"]),
+            json!([1, "function", "parameters", null]),
+            json!([1, "function", "parameters", "required", -1]),
+            json!([2, "function", "parameters", "properties"]),
+            json!([3, "function", "parameters", "properties"]),
+            json!([4, "function", "parameters", "properties"]),
+        ] {
+            let invalid = issue(path);
+            assert_eq!(lookup(json!([invalid])), None, "{invalid}");
+        }
+        assert_eq!(lookup(json!([])), None);
+        assert_eq!(lookup(json!([missing, {}])), None);
+        assert_eq!(rejected_tool(&request, r#"{"error":"not JSON"}"#), None);
     }
 
     #[test]
@@ -204,6 +272,58 @@ mod tests {
         assert!(
             matches!(error, Error::Upstream(failure) if failure.kind == super::super::failure::FailureKind::Transient)
         );
+    }
+
+    async fn failed_response(response: &'static [u8]) -> Error {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        match client.get(server(response).await).send().await {
+            Ok(response) => response.bytes().await.unwrap_err().into(),
+            Err(error) => error.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn disconnected_response_before_headers_is_transient() {
+        use crate::provider::failure::{failover_kind, FailureKind};
+        for wire in [b"".as_slice(), b"HTTP/1.1 2"] {
+            let error = failed_response(wire).await;
+            assert_eq!(
+                failover_kind(&error),
+                Some(FailureKind::Transient),
+                "{error:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn interrupted_response_body_is_transient() {
+        use crate::provider::failure::{failover_kind, FailureKind};
+        for wire in [
+            b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n: ping\n\n".as_slice(),
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n: ping\n\n",
+        ] {
+            let error = failed_response(wire).await;
+            assert_eq!(
+                failover_kind(&error),
+                Some(FailureKind::Transient),
+                "{error:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn malformed_headers_and_encoding_are_not_disconnects() {
+        for wire in [
+            b"invalid header\r\n\r\n".as_slice(),
+            b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 4\r\n\r\njunk",
+        ] {
+            let error = failed_response(wire).await;
+            assert_eq!(
+                crate::provider::failure::failover_kind(&error),
+                None,
+                "{error:?}"
+            );
+        }
     }
 
     #[tokio::test]

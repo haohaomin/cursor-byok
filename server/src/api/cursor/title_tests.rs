@@ -439,6 +439,9 @@ async fn title_uses_the_first_content_line_after_a_formatted_label() {
             "Startup latency",
         ),
         ("**Title:** Startup latency", "Startup latency"),
+        ("**标题**：\n分析启动缓慢。", "分析启动缓慢"),
+        ("**Title**: Startup latency", "Startup latency"),
+        ("*TiTle*: SQL SELECT *", "SQL SELECT *"),
         ("### **标题：**\r\n**分析启动缓慢**", "分析启动缓慢"),
         ("Title: C#", "C#"),
         ("SQL SELECT *", "SQL SELECT *"),
@@ -487,6 +490,10 @@ async fn empty_missing_model_and_failed_titles_do_not_report_success() {
             Ok(ModelEvent::TextDelta("**Title:**\n```".into())),
             Ok(ModelEvent::Done(FinishReason::Stop)),
         ],
+        vec![
+            Ok(ModelEvent::TextDelta("**Title**:\n```".into())),
+            Ok(ModelEvent::Done(FinishReason::Stop)),
+        ],
         vec![Ok(ModelEvent::TextDelta("partial".into()))],
         vec![Ok(ModelEvent::ToolCallStart {
             index: 0,
@@ -522,6 +529,34 @@ async fn empty_missing_model_and_failed_titles_do_not_report_success() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn title_deadline_includes_upload_before_model_selection() {
+    use std::time::Duration;
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    model(&store).await;
+    let provider = TitleProvider::default();
+    let app = router(store, provider.clone()).await;
+    for path in [NAME, AGENT_NAMES[0], AGENT_NAMES[1]] {
+        let upload = futures_util::stream::pending::<Result<axum::body::Bytes, std::io::Error>>();
+        let request = Request::post(path)
+            .header(
+                header::AUTHORIZATION,
+                crate::local_app::local_cursor_authorization(),
+            )
+            .header("connect-timeout-ms", "20")
+            .body(Body::from_stream(upload))
+            .unwrap();
+        let response = tokio::time::timeout(Duration::from_secs(1), app.clone().oneshot(request))
+            .await
+            .expect("upload outlived the title deadline")
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        let body = to_bytes(response.into_body(), 8192).await.unwrap();
+        assert!(String::from_utf8_lossy(&body).contains("title generation timed out"));
+    }
+    assert!(provider.invocations.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

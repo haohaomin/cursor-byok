@@ -534,6 +534,9 @@ fn parse_tools(value: Option<&Value>, protocol: Protocol, prompt: &mut PromptSpe
                 function
                     .get("parameters")
                     .or_else(|| function.get("input_schema"))
+                    // Responses allows null for a function with no declared
+                    // parameters. Converted tools need an object schema.
+                    .filter(|value| !matches!(protocol, Protocol::Responses) || !value.is_null())
                     .cloned()
                     .unwrap_or_else(|| serde_json::json!({})),
             ),
@@ -611,6 +614,29 @@ mod tests {
             parse(Protocol::Chat, &body),
             Err(Error::Protocol(_))
         ));
+    }
+
+    #[test]
+    fn converted_responses_accept_null_function_parameters() {
+        let body = json!({
+            "model":"test", "input":"hi",
+            "tools":[
+                {"type":"function","name":"status","parameters":null,"strict":null},
+                {"type":"function","name":"lookup","parameters":{
+                    "type":"object","properties":{"q":{"type":["string","null"],"default":null}}
+                }}
+            ]
+        });
+        let tools = parse(Protocol::Responses, &body)
+            .unwrap()
+            .request
+            .prompt
+            .tools;
+        assert_eq!(
+            tools[0].parameters,
+            json!({"type":"object","properties":{}})
+        );
+        assert_eq!(tools[1].parameters, body["tools"][1]["parameters"]);
     }
 
     #[test]

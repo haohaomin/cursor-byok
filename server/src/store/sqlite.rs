@@ -1,5 +1,5 @@
 //! Initializes and configures SQLite storage.
-use std::{str::FromStr, time::Duration};
+use std::{str::FromStr, sync::Arc, time::Duration};
 
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
@@ -13,7 +13,7 @@ use super::{migrations, writer::WriteCoordinator};
 #[derive(Clone)]
 pub struct Store {
     pub(crate) pool: SqlitePool,
-    pub(crate) writes: WriteCoordinator,
+    pub(crate) writes: Arc<WriteCoordinator>,
 }
 
 impl Store {
@@ -25,6 +25,7 @@ impl Store {
             .synchronous(SqliteSynchronous::Full)
             .busy_timeout(Duration::from_secs(5));
         let database_path = options.get_filename().to_owned();
+        let interrupted = super::InterruptedRuns::before_open(&options).await;
         let pool = SqlitePoolOptions::new()
             .max_connections(8)
             .after_release(|connection, _| {
@@ -48,12 +49,23 @@ impl Store {
         migrations::run(&pool, &database_path).await?;
         Ok(Self {
             pool,
-            writes: WriteCoordinator::default(),
+            writes: Arc::new(WriteCoordinator::new(interrupted)),
         })
     }
 
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
+    }
+
+    /// Keep the WAL open while serving, without holding a transaction or
+    /// reducing pool capacity. Even if every idle connection gets recycled,
+    /// another server's startup probe must not classify our Runs as interrupted.
+    pub(crate) async fn keep_database_open(&self) -> Result<sqlx::SqliteConnection> {
+        let mut connection = self.pool.acquire().await?.detach();
+        sqlx::query("SELECT 1 FROM sqlite_schema LIMIT 1")
+            .execute(&mut connection)
+            .await?;
+        Ok(connection)
     }
 
     #[cfg(test)]

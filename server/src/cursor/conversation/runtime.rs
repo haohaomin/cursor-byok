@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
     cursor::{
@@ -62,6 +62,7 @@ struct RunGeneration {
     run: Arc<parking_lot::Mutex<Option<RunHandle>>>,
     results: ToolResultSender,
     runtime_actions: mpsc::UnboundedSender<compile::RuntimeAction>,
+    forwarding_input: TaskTracker,
     // The transport owns undelivered actions until ConversationOutput takes them.
     preparing: Arc<parking_lot::Mutex<Option<mpsc::UnboundedReceiver<compile::RuntimeAction>>>>,
     tool_runtime: CursorToolRuntime,
@@ -143,11 +144,17 @@ impl RunGeneration {
         } else {
             action
         };
-        if self.request.subagent_type_name.is_some()
-            && super::inputs::idless_child_input(&action, blobs.replay_ids())
+        if self.request.subagent_type_name.is_some() {
+            let mode = self
+                .prepared
+                .lock()
+                .as_ref()
+                .map_or(0, |(_, context)| context.mode);
+            if super::inputs::idless_child_input(&action, blobs.replay_ids(), mode)
                 .is_some_and(|input| self.inputs.has_child_input(self.tasks.owner, &input))
-        {
-            return true;
+            {
+                return true;
+            }
         }
         // After TurnEnded the manager still needs to clear a replay from its
         // unprocessed list. The receipt alone must not start another turn.
@@ -168,7 +175,9 @@ impl RunGeneration {
 
     fn accepts_user_message(&self) -> bool {
         if let Some(run) = self.run.lock().as_ref() {
-            return run.phase() == RunPhase::Running;
+            // The model can finish while an earlier action is waiting for a
+            // client reply. A new Run would cancel that action before handoff.
+            return run.phase() == RunPhase::Running || !self.forwarding_input.is_empty();
         }
         // Explicit resumes must restore their checkpoint and context before a
         // queued input is checked for replay. Like ordinary turns they already
@@ -199,8 +208,16 @@ impl ConversationRuntime {
         handle: TransportHandle,
         mut receiver: mpsc::Receiver<TransportCommand>,
     ) {
+        // Reserve before spawning so an already admitted transport cannot
+        // slip between the idle check and deletion of its checkpoint.
+        let history = registry.history();
+        let reservation = history.clone().try_read_owned();
         tokio::spawn(async move {
             let _actor_guard = TransportActorGuard(handle.clone());
+            let _history = match reservation {
+                Ok(guard) => guard,
+                Err(_) => history.read_owned().await,
+            };
             let dependencies = registry.dependencies().clone();
             let blob_sync = BlobSynchronizer::new(
                 handle.request_id().into(),
@@ -448,6 +465,11 @@ impl ConversationRuntime {
                                 pending_finish = Some((Some(generation), finish));
                                 draining = true;
                             }
+                        }
+                    }
+                    TransportCommand::ParentReady => {
+                        if let Some(generation) = &current {
+                            generation.bind_cli_parent(&registry, &handle).await;
                         }
                     }
                     TransportCommand::Append { seqno, message } => {
@@ -991,6 +1013,7 @@ async fn start_generation(
         run: Arc::new(parking_lot::Mutex::new(None)),
         results,
         runtime_actions,
+        forwarding_input: TaskTracker::new(),
         preparing: Arc::new(parking_lot::Mutex::new(Some(runtime_action_receiver))),
         tool_runtime,
         tools,

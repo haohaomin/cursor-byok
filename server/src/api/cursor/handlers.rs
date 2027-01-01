@@ -3,7 +3,7 @@ use axum::{
     body::{to_bytes, Body, Bytes},
     extract::{DefaultBodyLimit, Extension, State},
     http::{HeaderMap, Request, Response, StatusCode},
-    middleware::from_fn_with_state,
+    middleware::{from_fn, from_fn_with_state},
     routing::{get, post},
     Router,
 };
@@ -56,7 +56,28 @@ pub(crate) fn router_with_proxy(
 ) -> Router {
     let free_entitlements = FreeEntitlementCache::default();
     let buffer = from_fn_with_state(registry.clone(), request_body::buffer);
-    Router::new()
+    // Bound both wire and decoded bytes before parsing any unary request.
+    let bounded = |routes: Router<TransportRegistry>| {
+        routes
+            .route_layer(DefaultBodyLimit::disable())
+            .route_layer(buffer.clone())
+            .route_layer(RequestDecompressionLayer::new())
+            .route_layer(buffer.clone())
+    };
+    let titles = Router::new()
+        .route(
+            "/aiserver.v1.AiService/NameAgent",
+            post(conversation_title::name_agent),
+        )
+        .route(
+            "/agent.v1.AgentService/NameAgent",
+            post(conversation_title::name_agent),
+        )
+        .route(
+            "/aiserver.v1.AiService/NameTab",
+            post(conversation_title::name_tab),
+        );
+    let unary = Router::new()
         .route(request_body::RUN_SSE, post(run_sse_handler))
         .route(request_body::BIDI_APPEND, post(bidi_handler))
         .route(
@@ -82,18 +103,6 @@ pub(crate) fn router_with_proxy(
         .route(
             "/agent.v1.AgentService/UpdateConversationMetadata",
             post(conversation_title::update_metadata),
-        )
-        .route(
-            "/aiserver.v1.AiService/NameAgent",
-            post(conversation_title::name_agent),
-        )
-        .route(
-            "/agent.v1.AgentService/NameAgent",
-            post(conversation_title::name_agent),
-        )
-        .route(
-            "/aiserver.v1.AiService/NameTab",
-            post(conversation_title::name_tab),
         )
         .route(
             "/aiserver.v1.AiService/GetServerConfig",
@@ -189,13 +198,9 @@ pub(crate) fn router_with_proxy(
         .route(
             "/aiserver.v1.RepositoryService/{method}",
             post(repository::handle),
-        )
-        .route_layer(DefaultBodyLimit::disable())
-        // Requests enter layers from bottom to top: bound wire bytes, decompress,
-        // then bound decoded bytes before any handler can parse or dispatch them.
-        .route_layer(buffer.clone())
-        .route_layer(RequestDecompressionLayer::new())
-        .route_layer(buffer)
+        );
+    bounded(unary)
+        .merge(bounded(titles).route_layer(from_fn(conversation_title::with_deadline)))
         // Bidirectional Connect uploads stay open while Cursor consumes responses.
         .route("/agent.v1.AgentService/Run", post(super::run::handle))
         // Probes ignore request bodies and must answer even if an upload stalls.
@@ -263,7 +268,11 @@ async fn run_sse_handler(
     );
     match route {
         TransportRoute::Local(generation) => {
-            run_sse::stream(registry.local_at(&request.request_id, generation)?)
+            let handle = registry.local_at(&request.request_id, generation)?;
+            if let Some(parent) = parent_headers(&parts.headers)? {
+                handle.bind_subscription(parent).await?;
+            }
+            run_sse::stream(handle)
         }
         TransportRoute::Upstream(generation) => {
             run_sse::upstream(
@@ -384,7 +393,7 @@ async fn bidi_handler(
     };
     let handle = match continuation {
         Some(handle) => handle,
-        None => registry.get_or_create_for_append(&decoded.request_id)?,
+        None => registry.get_or_create_for_append(&decoded.request_id, parent.as_ref())?,
     };
     // A rejected model switch must not disable another route's live trace.
     if let Some(model) = first_model.as_deref() {

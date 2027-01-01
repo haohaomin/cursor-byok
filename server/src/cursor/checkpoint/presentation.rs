@@ -125,8 +125,9 @@ struct MissingBlobs<'a> {
     store: &'a Store,
     sync: &'a BlobSynchronizer,
     known: HashSet<&'a [u8]>,
-    ready: Vec<(BlobId, Vec<u8>)>,
-    parents: Vec<(BlobId, Vec<u8>)>,
+    // The longest chain is attachment -> user message or Read card -> turn.
+    // Only the first batch may be sent before the next receipt.
+    batches: [Vec<(BlobId, Vec<u8>)>; 3],
     complete: bool,
 }
 
@@ -144,13 +145,16 @@ impl<'a> MissingBlobs<'a> {
             store,
             sync,
             known,
-            ready: Vec::new(),
-            parents: Vec::new(),
+            batches: Default::default(),
             complete: true,
         }
     }
 
     async fn queue_stored(&mut self, raw: &[u8]) -> Result<()> {
+        self.queue_stored_after(raw, 0).await
+    }
+
+    async fn queue_stored_after(&mut self, raw: &[u8], depth: usize) -> Result<()> {
         if !raw.is_empty() && !self.known.contains(raw) {
             let id = BlobId::from_bytes(raw)?;
             // Archives and active roots can name the same message. Check
@@ -159,7 +163,7 @@ impl<'a> MissingBlobs<'a> {
                 return Ok(());
             }
             if let Some(bytes) = self.store.claim_cached_blob(&id).await? {
-                self.queue(id, bytes, false).await?;
+                self.queue(id, bytes, depth).await?;
             } else {
                 self.complete = false;
             }
@@ -168,47 +172,43 @@ impl<'a> MissingBlobs<'a> {
     }
 
     fn queued(&self, id: &BlobId) -> bool {
-        self.ready
-            .iter()
-            .chain(&self.parents)
-            .any(|(prior, _)| prior == id)
+        self.batches.iter().flatten().any(|(prior, _)| prior == id)
     }
 
-    // Reserve space for the next batch's parents in the same byte budget.
-    // A single oversized payload travels alone.
-    async fn queue(&mut self, id: BlobId, bytes: Vec<u8>, after_children: bool) -> Result<()> {
-        if self.queued(&id) {
+    // All pending batches share one byte budget. Every successful send
+    // removes one level of outstanding dependencies, including on overflow.
+    async fn queue(&mut self, id: BlobId, bytes: Vec<u8>, mut depth: usize) -> Result<()> {
+        if self.queued(&id) || self.sync.client_has(&id) {
             return Ok(());
         }
-        while !self.ready.is_empty() {
+        while !self.batches[0].is_empty() {
             let buffered: usize = self
-                .ready
+                .batches
                 .iter()
-                .chain(&self.parents)
+                .flatten()
                 .map(|(_, data)| data.len())
                 .sum();
-            if self.ready.len() < MAX_BATCH_BLOBS
-                && self.parents.len() < MAX_BATCH_BLOBS
+            if self.batches[depth].len() < MAX_BATCH_BLOBS
                 && buffered + bytes.len() <= MAX_BATCH_BYTES
             {
                 break;
             }
             self.publish_ready().await?;
+            depth = depth.saturating_sub(1);
         }
-        if after_children && !self.ready.is_empty() {
-            self.parents.push((id, bytes));
-        } else {
-            self.ready.push((id, bytes));
-        }
+        // Cached or previously acknowledged children leave no batch to wait for.
+        let slot = self.batches[..depth]
+            .iter()
+            .position(Vec::is_empty)
+            .unwrap_or(depth);
+        self.batches[slot].push((id, bytes));
         Ok(())
     }
 
-    // A turn or archive only references its own children. Their receipts
-    // release the parent to travel with the next independent children.
     async fn publish_ready(&mut self) -> Result<()> {
-        self.sync.publish_batch(&self.ready).await?;
-        self.ready.clear();
-        std::mem::swap(&mut self.ready, &mut self.parents);
+        self.sync.publish_batch(&self.batches[0]).await?;
+        self.batches[0].clear();
+        self.batches.rotate_left(1);
         Ok(())
     }
 
@@ -263,7 +263,7 @@ impl<'a> MissingBlobs<'a> {
                 {
                     self.queue_stored(child).await?;
                 }
-                self.queue(id.clone(), bytes, true).await?;
+                self.queue(id.clone(), bytes, 1).await?;
                 recovered.push((id, BlobReceipt::Archive));
             }
         }
@@ -276,7 +276,7 @@ impl<'a> MissingBlobs<'a> {
     }
 
     async fn flush(&mut self) -> Result<()> {
-        while !self.ready.is_empty() {
+        while !self.batches[0].is_empty() {
             self.publish_ready().await?;
         }
         Ok(())
@@ -293,13 +293,11 @@ impl<'a> MissingBlobs<'a> {
             .store
             .blob_children(&user, super::turns::USER_ATTACHMENT)
             .await?;
-        if !attachments.is_empty() {
-            for child in attachments {
-                self.queue_stored(child.as_bytes()).await?;
-            }
-            self.flush().await?;
+        for child in &attachments {
+            self.queue_stored(child.as_bytes()).await?;
         }
-        self.queue_stored(raw).await
+        let waiting = attachments.iter().any(|child| self.queued(child));
+        self.queue_stored_after(raw, usize::from(waiting)).await
     }
 
     // Follow only references visible to Cursor. Storage edges also retain
@@ -311,11 +309,19 @@ impl<'a> MissingBlobs<'a> {
             self.complete = false;
             return Ok(());
         };
+        let mut depth = 1;
         match pb::ConversationTurnStructure::decode(bytes.as_slice())?.turn {
             Some(Turn::AgentConversationTurn(turn)) => {
                 self.queue_user(&turn.user_message).await?;
                 for raw in &turn.steps {
-                    self.publish_step(&BlobId::from_bytes(raw)?).await?;
+                    self.queue_step(&BlobId::from_bytes(raw)?).await?;
+                }
+                // A message or card may itself be waiting for an attachment.
+                if self.batches[1].iter().any(|(child, _)| {
+                    let raw = child.as_bytes().as_slice();
+                    raw == turn.user_message || turn.steps.iter().any(|step| step == raw)
+                }) {
+                    depth = 2;
                 }
             }
             Some(Turn::ShellConversationTurn(turn)) => {
@@ -325,21 +331,23 @@ impl<'a> MissingBlobs<'a> {
             }
             None => {}
         }
-        self.queue(id, bytes, true).await
+        self.queue(id, bytes, depth).await
     }
 
-    async fn publish_step(&mut self, id: &BlobId) -> Result<()> {
+    async fn queue_step(&mut self, id: &BlobId) -> Result<()> {
         let Some(bytes) = self.store.get_blob(id).await? else {
             self.complete = false;
             return Ok(());
         };
+        let mut depth = 0;
         if let Some(pb::conversation_step::Message::ToolCall(call)) =
             pb::ConversationStep::decode(bytes.as_slice())?.message
         {
             if let Some(image) = read_image_edge(&call)? {
-                self.complete &= self.sync.publish_if_stored(&image.child).await?;
+                self.queue_stored(image.child.as_bytes()).await?;
+                depth = usize::from(self.queued(&image.child));
             }
         }
-        self.queue(id.clone(), bytes, false).await
+        self.queue(id.clone(), bytes, depth).await
     }
 }

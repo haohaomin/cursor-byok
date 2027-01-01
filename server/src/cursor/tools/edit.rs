@@ -144,28 +144,31 @@ pub(crate) fn normalize_newlines(value: &str) -> String {
     normalized.replace('\r', "\n")
 }
 
-fn replace_string(call: &ToolCall, before: &str) -> std::result::Result<String, String> {
-    let old = normalize_newlines(&string(call, "old_string").map_err(|error| error.to_string())?);
-    let new = normalize_newlines(&string(call, "new_string").map_err(|error| error.to_string())?);
+fn check_replacement(
+    text: &str,
+    old: &str,
+    new: &str,
+    replace_all: bool,
+) -> std::result::Result<(), String> {
     if old.is_empty() {
         return Err("old_string must not be empty".into());
     }
+    if old == new {
+        return Err("new_string must be different from old_string".into());
+    }
+    let first = text.find(old).ok_or("old_string was not found")?;
+    // match_indices skips overlapping matches like the second "aba" in "ababa".
+    if !replace_all && text.rfind(old) != Some(first) {
+        return Err("old_string is not unique. Include more surrounding text.".into());
+    }
+    Ok(())
+}
+
+fn replace_string(call: &ToolCall, before: &str) -> std::result::Result<String, String> {
+    let old = normalize_newlines(&string(call, "old_string").map_err(|error| error.to_string())?);
+    let new = normalize_newlines(&string(call, "new_string").map_err(|error| error.to_string())?);
     let text = normalized_text(before);
-    let matches = text.match_indices(&old);
-    let occurrences = matches.clone().count();
-    let replace_all = call
-        .arguments
-        .get("replace_all")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    if occurrences == 0 {
-        return Err("old_string was not found".into());
-    }
-    if !replace_all && occurrences > 1 {
-        return Err(format!(
-            "old_string is not unique; found {occurrences} occurrences"
-        ));
-    }
+    check_replacement(&text, &old, &new, call.arguments["replace_all"] == true)?;
     if matches!(text, Cow::Borrowed(_)) {
         return Ok(before.replace(&old, &new));
     }
@@ -183,7 +186,7 @@ fn replace_string(call: &ToolCall, before: &str) -> std::result::Result<String, 
     let mut result = String::with_capacity(before.len());
     let mut cursor = 0;
     let default_ending = first_ending(before).unwrap_or("\n");
-    for (index, _) in matches {
+    for (index, _) in text.match_indices(&old) {
         let start = original_offset(index);
         let end = original_offset(index + old.len());
         result.push_str(&before[cursor..start]);
@@ -275,19 +278,8 @@ fn edit_notebook(call: &ToolCall, before: Option<&str>) -> std::result::Result<S
             .unwrap_or_default();
         let old =
             normalize_newlines(&string(call, "old_string").map_err(|error| error.to_string())?);
-        if old.is_empty() {
-            return Err("old_string must not be empty".into());
-        }
-        let occurrences = source.match_indices(&old).count();
-        let edited = match occurrences {
-            0 => return Err("old_string was not found in the notebook cell".into()),
-            1 => source.replacen(&old, &new, 1),
-            count => {
-                return Err(format!(
-                    "old_string is not unique in the notebook cell; found {count} occurrences"
-                ))
-            }
-        };
+        check_replacement(&source, &old, &new, false)?;
+        let edited = source.replacen(&old, &new, 1);
         cell["source"] = Value::Array(source_lines(&edited));
     }
     serde_json::to_string_pretty(&notebook)

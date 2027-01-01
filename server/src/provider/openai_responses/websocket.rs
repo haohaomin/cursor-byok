@@ -49,15 +49,7 @@ impl OpenResult {
                 headers,
                 body,
             } => {
-                let retry = headers
-                    .get(reqwest::header::RETRY_AFTER)
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(|value| {
-                        crate::provider::failure::retry_after_seconds(
-                            value,
-                            std::time::SystemTime::now(),
-                        )
-                    });
+                let retry = crate::provider::failure::retry_after(&headers);
                 Err(crate::provider::failure::ProviderFailure::http(
                     status,
                     format!("Responses WebSocket upgrade {status}: {body}"),
@@ -141,25 +133,31 @@ impl Lease {
         let mut session = match existing {
             Some(session) => session,
             None => {
-                let response = client
+                let request = client
                     .get(&config.request_url)
                     .version(reqwest::Version::HTTP_11)
                     .bearer_auth(&config.api_key)
                     .headers(config.custom_headers.clone())
                     .timeout(config.request_timeout)
-                    .upgrade()
-                    .send()
+                    .upgrade();
+                let response = CallRecorder::send(recorder.as_ref(), request.send())
                     .await
                     .map_err(error)?;
                 if let Some(recorder) = &recorder {
                     recorder
-                        .response_headers(response.status().as_u16())
+                        .response_headers(
+                            response.status().as_u16(),
+                            crate::provider::failure::retry_after(response.headers()),
+                        )
                         .await?;
                 }
                 if response.status() != reqwest::StatusCode::SWITCHING_PROTOCOLS {
                     let status = response.status().as_u16();
                     let headers = response.headers().clone();
-                    let body = response.into_inner().text().await?;
+                    // A truncated error body must not erase the upgrade status or Retry-After.
+                    let body = response.into_inner().text().await.unwrap_or_else(|error| {
+                        format!("could not read upstream error body: {error}")
+                    });
                     return Ok(OpenResult::Rejected {
                         status,
                         headers,

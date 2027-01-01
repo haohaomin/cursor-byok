@@ -28,6 +28,16 @@ use render::{
     tool_started as builtin_tool_started,
 };
 
+/// A handoff can omit the background flag. A shell ID alone does not
+/// establish that the process is still running. An explicit flag wins.
+pub(super) fn shell_in_background(result: &pb::ShellResult) -> bool {
+    result.is_background.unwrap_or_else(|| {
+        matches!(&result.result, Some(pb::shell_result::Result::Success(value))
+            if value.shell_id.is_some()
+                && value.background_reason() != pb::ShellBackgroundReason::Unspecified)
+    })
+}
+
 /// Approval, tool cards and the outbound request must use the same term.
 pub(crate) fn web_search_term(call: &ToolCall) -> Result<&str> {
     ["search_term", "query"]

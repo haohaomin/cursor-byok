@@ -274,6 +274,10 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>,
                 })
             }
             Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
+                assert_ne!(
+                    outcome, "retry",
+                    "an interrupted preview must never execute"
+                );
                 assert!(matches!(
                     exec.message,
                     Some(pb::exec_server_message::Message::ShellStreamArgs(_))
@@ -352,52 +356,37 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>,
                         assert!(unfinished.remove(&call.call_id));
                         completed += 1;
                         let tool = call.tool_call.unwrap().tool.unwrap();
-                        if outcome == "retry" {
-                            let pb::tool_call::Tool::McpToolCall(mcp) = tool else {
-                                panic!("expected failed partial call");
+                        let pb::tool_call::Tool::ShellToolCall(shell) = tool else {
+                            panic!("expected Shell");
+                        };
+                        let result = shell.result.unwrap();
+                        if let Some(text) = stdout {
+                            let Some(pb::shell_result::Result::Success(success)) = &result.result
+                            else {
+                                panic!("expected successful Shell result")
                             };
-                            assert!(matches!(
-                                mcp.result.unwrap().result,
-                                Some(pb::mcp_tool_result::Result::Error(_))
-                            ));
-                        } else {
-                            let pb::tool_call::Tool::ShellToolCall(shell) = tool else {
-                                panic!("expected Shell");
-                            };
-                            let result = shell.result.unwrap();
-                            if let Some(text) = stdout {
-                                let Some(pb::shell_result::Result::Success(success)) =
-                                    &result.result
-                                else {
-                                    panic!("expected successful Shell result")
-                                };
-                                assert_shell_stdout(text, &success.stdout);
-                                assert_shell_stdout(
-                                    text,
-                                    success.interleaved_output.as_deref().unwrap(),
-                                );
-                                final_stdout = Some(success.stdout.clone());
-                            }
-                            match outcome {
-                                "cancel" => assert!(matches!(
-                                    result.result,
-                                    Some(pb::shell_result::Result::Failure(ref failure))
-                                        if failure.aborted && failure.stderr.contains("cancelled")
-                                )),
-                                "failure" => assert!(matches!(
-                                    result.result,
-                                    Some(pb::shell_result::Result::Failure(_))
-                                )),
-                                "rejected" => assert!(matches!(
-                                    result.result,
-                                    Some(pb::shell_result::Result::Rejected(_))
-                                )),
-                                "background" => assert_eq!(result.is_background, Some(true)),
-                                _ => assert!(matches!(
-                                    result.result,
-                                    Some(pb::shell_result::Result::Success(_))
-                                )),
-                            }
+                            assert_shell_stdout(text, &success.stdout);
+                            assert_shell_stdout(
+                                text,
+                                success.interleaved_output.as_deref().unwrap(),
+                            );
+                            final_stdout = Some(success.stdout.clone());
+                        }
+                        match outcome {
+                            "cancel" | "retry" => assert_aborted_shell(&result, outcome),
+                            "failure" => assert!(matches!(
+                                result.result,
+                                Some(pb::shell_result::Result::Failure(_))
+                            )),
+                            "rejected" => assert!(matches!(
+                                result.result,
+                                Some(pb::shell_result::Result::Rejected(_))
+                            )),
+                            "background" => assert_eq!(result.is_background, Some(true)),
+                            _ => assert!(matches!(
+                                result.result,
+                                Some(pb::shell_result::Result::Success(_))
+                            )),
                         }
                         transcript.push(format!("tool:{}", call.call_id));
                     }
@@ -511,15 +500,11 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>,
                         replay.push(format!("thinking:{}", m.text))
                     }
                     pb::conversation_step::Message::ToolCall(t) => {
-                        if outcome == "cancel" {
+                        if matches!(outcome, "cancel" | "retry") {
                             let Some(pb::tool_call::Tool::ShellToolCall(shell)) = &t.tool else {
                                 panic!("expected the stopped Shell in the replay")
                             };
-                            assert!(matches!(
-                                shell.result.as_ref().and_then(|result| result.result.as_ref()),
-                                Some(pb::shell_result::Result::Failure(failure))
-                                    if failure.aborted && failure.stderr.contains("cancelled")
-                            ));
+                            assert_aborted_shell(shell.result.as_ref().unwrap(), outcome);
                         }
                         if stdout.is_some() {
                             let Some(pb::tool_call::Tool::ShellToolCall(shell)) = &t.tool else {
@@ -572,6 +557,19 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>,
         has_attempt_text,
         "interrupted text must remain in canonical history"
     );
+}
+
+fn assert_aborted_shell(result: &pb::ShellResult, outcome: &str) {
+    let Some(pb::shell_result::Result::Failure(failure)) = &result.result else {
+        panic!("expected Shell failure on {outcome}")
+    };
+    assert!(failure.aborted);
+    let reason = match outcome {
+        "cancel" => "cancelled",
+        "retry" => "interrupted before tool execution",
+        _ => unreachable!(),
+    };
+    assert!(failure.stderr.contains(reason), "{}", failure.stderr);
 }
 
 fn assert_shell_stdout(original: &str, displayed: &str) {

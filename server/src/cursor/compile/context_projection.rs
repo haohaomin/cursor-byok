@@ -151,16 +151,13 @@ impl<'a> TurnContext<'a> {
             policy.push_str("\n\n");
             policy.push_str(&self.policy);
         }
-        // Logging coordinates only survive a continuation of the same Debug
-        // session. Leaving the mode must retire them even without a snapshot.
+        // Leaving Debug retires the log even if the client repeats its last snapshot.
         let logging = match self.debug {
             Some(previous) => previous.to_owned(),
-            None if self.mode == Mode::Debug || self.context.debug_mode_config.is_some() => {
-                format!(
-                    "\n\n{}",
-                    super::context::debug_logging(self.context.debug_mode_config.as_ref())
-                )
-            }
+            None if self.mode == Mode::Debug => format!(
+                "\n\n{}",
+                super::context::debug_logging(self.context.debug_mode_config.as_ref())
+            ),
             None => String::new(),
         };
         parts.push(Text { text: logging });

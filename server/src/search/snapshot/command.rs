@@ -49,12 +49,20 @@ pub(super) fn build(root: &str, request: &Value) -> Result<String, String> {
         );
         format!("powershell.exe -NoProfile -NonInteractive -EncodedCommand {encoded}")
     } else {
+        // Split PATH once without globbing its contents. Only expand the version
+        // pattern inside absolute directories, never relative to the workspace.
+        // Use sh even under zsh, where an unmatched pattern can abort the loop.
         format!(
-            "for semble_python in python3 python3.13 python3.12 python3.11 python3.10 python3.9; do \
-             if command -v \"$semble_python\" >/dev/null 2>&1 && \
-             \"$semble_python\" -I -S -c 'import sys;sys.exit(sys.version_info < (3,9))' >/dev/null 2>&1; then \
-             exec \"$semble_python\" -I -S -c \"{program}\" '{script}' '{request}'; fi; done; \
-             printf '%s\\n' 'Semble requires Python 3.9+ on the Cursor workspace host' >&2; exit 127"
+            "/bin/sh -c 'IFS=:; set -f; for dir in $PATH; do \
+             case \"$dir\" in /*) ;; *) continue ;; esac; \
+             set +f; \
+             for exe in \"$dir/python3\" \"$dir/python\" \"$dir\"/python3.[0-9]*; do \
+             case \"${{exe##*/}}\" in python3.*[!0-9]*) continue ;; esac; \
+             if [ -f \"$exe\" ] && [ -x \"$exe\" ] && \
+             \"$exe\" -I -S -c \"import sys;sys.exit(sys.version_info < (3,9))\" >/dev/null 2>&1; then \
+             exec \"$exe\" -I -S -c \"$1\" \"$2\" \"$3\"; fi; done; done; \
+             printf \"%s\\n\" \"Semble requires Python 3.9+ on the Cursor workspace host\" >&2; exit 127' \
+             semble \"{program}\" '{script}' '{request}'"
         )
     };
     if command.len() > if windows { 32_000 } else { 60_000 } {

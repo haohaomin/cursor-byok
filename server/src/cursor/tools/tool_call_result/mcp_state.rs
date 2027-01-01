@@ -1,10 +1,10 @@
 //! Builds the visible MCP catalog and the matching per-Run route update.
-use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::{
     cursor::{
         protocol::proto::agent::v1 as pb,
-        tools::runtime::{ExecContext, McpRoute},
+        tools::runtime::{ExecContext, McpRoute, McpRoutes},
     },
     model::{ToolCall, ToolResult},
     Error, Result,
@@ -18,7 +18,7 @@ pub(crate) struct Refresh {
     server: Option<String>,
     tool: Option<String>,
     pattern: Option<regex::Regex>,
-    routes: HashMap<(String, String), McpRoute>,
+    routes: McpRoutes,
 }
 
 impl Refresh {
@@ -32,10 +32,9 @@ impl Refresh {
     }
 
     pub(crate) fn apply(self, context: &mut ExecContext) {
-        context
-            .mcp_routes
-            .retain(|(server, tool), _| !self.matches(server, tool));
-        context.mcp_routes.extend(self.routes);
+        let routes = Arc::make_mut(&mut context.mcp_routes);
+        routes.retain(|(server, tool), _| !self.matches(server, tool));
+        routes.extend(self.routes);
     }
 }
 
@@ -58,7 +57,7 @@ pub(super) fn complete(
                 server: args.server.clone(),
                 tool: args.tool_name.clone(),
                 pattern,
-                routes: HashMap::new(),
+                routes: McpRoutes::new(),
             };
             let mut matches = Vec::new();
             for server in success.servers.iter().filter(|server| {

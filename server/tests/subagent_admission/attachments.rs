@@ -442,6 +442,23 @@ fn task_selection(paths: &[&str]) -> pb::SelectedContext {
     args.selected_context.unwrap()
 }
 
+#[test]
+fn task_video_metadata_uses_the_client_filename_on_every_host() {
+    for (path, name) in [
+        (r"C:\项目\Demo 1.MP4", "Demo 1.MP4"),
+        (r"\\host\share\录制.mov", "录制.mov"),
+        (r"/work/name\part.webm", r"name\part.webm"),
+    ] {
+        let selected = task_selection(&[path]);
+        let video = &selected.selected_videos[0];
+        assert_eq!(video.path, path);
+        assert_eq!(video.filename, name);
+        assert!(video.materialize_to_filesystem);
+    }
+    let hidden = task_selection(&[r"C:\项目\.mp4"]);
+    assert_eq!(hidden.selected_images[0].path, r"C:\项目\.mp4");
+}
+
 #[tokio::test]
 async fn windows_rule_retries_keep_the_original_scope_and_distinguish_other_directories() {
     let (_directory, store) = fixtures::temp_store().await;

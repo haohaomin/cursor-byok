@@ -1,6 +1,9 @@
 //! Structured upstream failures; response text is never routing policy.
 use serde::{Deserialize, Serialize};
 
+mod overflow;
+pub(crate) use overflow::is_context_overflow;
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum FailureKind {
@@ -45,6 +48,7 @@ impl ProviderFailure {
             401 | 403 => FailureKind::Authorization,
             429 => FailureKind::RateLimit,
             408 | 425 | 500..=599 => FailureKind::Transient,
+            400 | 413 | 422 if is_context_overflow(&message) => FailureKind::ContextOverflow,
             _ => FailureKind::Request,
         };
         Self {
@@ -59,6 +63,25 @@ impl ProviderFailure {
         Self {
             kind: FailureKind::Network,
             ..Self::transient(message)
+        }
+    }
+
+    pub(crate) fn timeout(
+        attempt: Option<&crate::network::ConnectionAttempt>,
+        message: impl Into<String>,
+    ) -> Self {
+        use crate::network::ConnectionPhase;
+        match attempt.map(|a| a.phase()).unwrap_or_default() {
+            ConnectionPhase::Connecting => Self::network(message),
+            ConnectionPhase::Rejected {
+                status,
+                retry_after,
+            } => Self::http(
+                status,
+                format!("HTTP {status}: {}", message.into()),
+                retry_after,
+            ),
+            ConnectionPhase::Waiting => Self::transient(message),
         }
     }
 
@@ -95,20 +118,24 @@ pub(crate) fn stream_error(
     retry_after_seconds: Option<u64>,
 ) -> crate::Error {
     use FailureKind::*;
+    // A filtered Chat choice can arrive as a structured error inside a
+    // successful HTTP stream. Retrying the same input cannot complete it.
+    if status.is_none() && code == Some("content_filter") {
+        return crate::Error::ProviderRefusal(message);
+    }
     let kind = [code, category]
         .into_iter()
         .flatten()
         .find_map(|field| match field {
-            "rate_limit_error"
+            "rate_limit"
+            | "rate_limit_error"
             | "rate_limit_exceeded"
             | "insufficient_quota"
             | "usage_limit_reached"
             | "quota_exceeded" => Some(RateLimit),
             "overloaded_error" | "server_error" | "api_error" => Some(Transient),
             "authentication_error" | "permission_error" => Some(Authorization),
-            "context_length_exceeded"
-            | "model_context_window_exceeded"
-            | "model_max_prompt_tokens_exceeded" => Some(ContextOverflow),
+            code if overflow::is_code(code) => Some(ContextOverflow),
             "invalid_request_error" | "invalid_prompt" => Some(Request),
             _ => None,
         });
@@ -121,6 +148,10 @@ pub(crate) fn stream_error(
         }
         return failure.into();
     }
+    let kind = match kind {
+        Some(Request) if is_context_overflow(&message) => Some(ContextOverflow),
+        other => other,
+    };
     match kind {
         Some(kind) => ProviderFailure {
             kind,
@@ -131,6 +162,13 @@ pub(crate) fn stream_error(
         .into(),
         None => crate::Error::Provider(message),
     }
+}
+
+pub(crate) fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| retry_after_seconds(value, std::time::SystemTime::now()))
 }
 
 /// Retry-After accepts either delta seconds or an HTTP date. Invalid values do
@@ -156,6 +194,32 @@ pub(crate) fn retry_after_seconds(value: &str, now: std::time::SystemTime) -> Op
     )
 }
 
+// reqwest wraps a dropped HTTP response as Request before the headers and
+// Decode during the body. A parser or decompressor failure alone is neither.
+fn interrupted_response(error: &reqwest::Error) -> bool {
+    use std::{error::Error, io::ErrorKind};
+    let mut source = error.source();
+    while let Some(cause) = source {
+        if let Some(http) = cause.downcast_ref::<hudsucker::hyper::Error>() {
+            return http.is_incomplete_message()
+                || http
+                    .source()
+                    .and_then(|e| e.downcast_ref::<std::io::Error>())
+                    .is_some_and(|e| {
+                        matches!(
+                            e.kind(),
+                            ErrorKind::UnexpectedEof
+                                | ErrorKind::ConnectionReset
+                                | ErrorKind::ConnectionAborted
+                                | ErrorKind::BrokenPipe
+                        )
+                    });
+        }
+        source = cause.source();
+    }
+    false
+}
+
 pub(crate) fn failover_kind(error: &crate::Error) -> Option<FailureKind> {
     match error {
         crate::Error::Upstream(failure)
@@ -168,7 +232,9 @@ pub(crate) fn failover_kind(error: &crate::Error) -> Option<FailureKind> {
         }
         crate::Error::ProviderAccount(failure) => Some(failure.kind),
         crate::Error::Http(error) if error.is_connect() => Some(FailureKind::Network),
-        crate::Error::Http(error) if error.is_timeout() || error.is_body() => {
+        crate::Error::Http(error)
+            if error.is_timeout() || error.is_body() || interrupted_response(error) =>
+        {
             Some(FailureKind::Transient)
         }
         _ => None,

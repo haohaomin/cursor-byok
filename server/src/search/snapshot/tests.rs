@@ -111,6 +111,52 @@ mod host {
         process(collector).output().unwrap()
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn posix_finds_versioned_python_and_skips_unsupported_interpreters() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().canonicalize().unwrap().join("repo");
+        write(&root, "public.rs", "fn public() {}\n");
+        let first = parent.path().join("old [bin]");
+        let second = parent.path().join("working Python");
+        fs::create_dir(&second).unwrap();
+        for (name, code) in [("python3", 1), ("python3.15-config", 0)] {
+            write(&first, name, &format!("#!/bin/sh\nexit {code}\n"));
+            fs::set_permissions(first.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let python = Command::new("python3")
+            .args(["-I", "-S", "-c", "import sys;print(sys.executable)"])
+            .output()
+            .unwrap();
+        assert!(python.status.success());
+        let executable = std::str::from_utf8(&python.stdout).unwrap().trim();
+        let path = std::env::join_paths([&first, &second]).unwrap();
+        let start = || Collector::new(root.to_string_lossy().into_owned(), vec![ContentType::Code]);
+        let collect =
+            |collector: &Collector| process(collector).env("PATH", &path).output().unwrap();
+        assert_eq!(collect(&start()).status.code(), Some(127));
+        for name in ["python3.15", "python3", "python"] {
+            let mut collector = start();
+            let link = second.join(name);
+            symlink(executable, &link).unwrap();
+            for stage in 0..2 {
+                let output = collect(&collector);
+                assert!(
+                    output.status.success(),
+                    "{name}: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                let files = collector
+                    .accept(std::str::from_utf8(&output.stdout).unwrap())
+                    .unwrap();
+                assert_eq!(files.is_some(), stage == 1);
+            }
+            fs::remove_file(link).unwrap();
+        }
+    }
+
     #[test]
     fn git_ownership_failure_stops_collection_without_suggesting_a_trust_change() {
         let (_parent, root) = fixture();
@@ -282,6 +328,60 @@ mod host {
             vec!["git.rs", "nested/public.rs", "public.rs"]
         );
         assert!(files.iter().all(|file| file.bytes == body.as_bytes()));
+    }
+
+    #[test]
+    fn git_index_refresh_does_not_interrupt_paged_source_collection() {
+        let (_parent, root) = fixture();
+        let body = "fn original() {}\n".repeat(16_000);
+        write(&root, "source.rs", &body);
+        let mut collector =
+            Collector::new(root.to_string_lossy().into_owned(), vec![ContentType::Code]);
+        let inventory = run(&collector);
+        assert!(collector
+            .accept(std::str::from_utf8(&inventory.stdout).unwrap())
+            .unwrap()
+            .is_none());
+        git(&root, &["add", "source.rs"]);
+        let first = run(&collector);
+        assert!(
+            first.status.success(),
+            "{}",
+            String::from_utf8_lossy(&first.stderr)
+        );
+        assert!(collector
+            .accept(std::str::from_utf8(&first.stdout).unwrap())
+            .unwrap()
+            .is_none());
+        git(&root, &["status", "--short"]);
+        let last = run(&collector);
+        let files = collector
+            .accept(std::str::from_utf8(&last.stdout).unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].relative_path, "source.rs");
+        assert_eq!(files[0].bytes, body.as_bytes());
+    }
+
+    #[test]
+    fn changed_git_exclusions_still_invalidate_the_source_inventory() {
+        let (_parent, root) = fixture();
+        write(&root, "source.rs", "fn original() {}\n");
+        let mut collector =
+            Collector::new(root.to_string_lossy().into_owned(), vec![ContentType::Code]);
+        let inventory = run(&collector);
+        assert!(collector
+            .accept(std::str::from_utf8(&inventory.stdout).unwrap())
+            .unwrap()
+            .is_none());
+        write(&root, ".git/info/exclude", "source.rs\n");
+        let output = run(&collector);
+        assert!(!output.status.success());
+        assert!(collector
+            .accept(std::str::from_utf8(&output.stdout).unwrap())
+            .unwrap_err()
+            .contains("changed"));
     }
 
     #[test]

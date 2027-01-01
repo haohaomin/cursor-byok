@@ -229,7 +229,16 @@ async fn completed_inventory_advances_once_and_cancellation_ignores_late_results
         !format!("{:?}", second[0]).contains("auth.rs"),
         "raw inventory must not enter the card result"
     );
+    let Some(pb::agent_server_message::Message::InteractionUpdate(update)) = &second[1].message
+    else {
+        panic!("expected next-page card");
+    };
+    let Some(pb::interaction_update::Message::ToolCallStarted(started)) = &update.message else {
+        panic!("start the next card before requesting its Exec");
+    };
+    let next_id = started.call_id.clone();
     let second = unwrap_exec(second);
+    assert_eq!(next_id, shell_call_id(&second));
     assert_ne!(second.id, first.id);
     assert_ne!(shell_call_id(&second), shell_call_id(&first));
     assert!(
@@ -255,6 +264,107 @@ async fn completed_inventory_advances_once_and_cancellation_ignores_late_results
         ClientExecEvent::Pending
     ));
     assert!(receiver.try_recv().is_none());
+}
+
+#[tokio::test]
+async fn interrupted_page_handoff_closes_the_taken_card_without_starting_another() {
+    use pb::{exec_client_message::Message, shell_result::Result as Shell};
+    for cause in ["message", "replacement", "shutdown"] {
+        let runtime = CursorToolRuntime::default();
+        let (sender, mut receiver) = tool_result_channel();
+        let first = unwrap_exec(
+            start(&runtime, &sender, &call(), &context(), None)
+                .await
+                .unwrap(),
+        );
+        let Some(Message::ShellResult(shell)) = inventory(first.id).message else {
+            unreachable!()
+        };
+        let Some(Shell::Success(page)) = shell.result else {
+            unreachable!()
+        };
+
+        // client_event has taken the completed inventory. Nothing in execs
+        // owns its open card when cancellation wins the next reservation.
+        let entry = runtime.take_exec(first.id).await.unwrap();
+        let interrupted = match cause {
+            "message" => runtime.interrupt_for_message().await,
+            "replacement" => runtime.interrupt_for_run_replacement().await,
+            _ => runtime.drain_running().await,
+        };
+        assert!(interrupted.is_empty());
+        let ClientExecEvent::Messages(messages) =
+            advance(entry, &runtime, Some(&page)).await.unwrap()
+        else {
+            panic!("missing inventory completion");
+        };
+        assert_eq!(messages.len(), 1, "{cause}");
+        assert_eq!(completed_card(&messages[0]).call_id, shell_call_id(&first));
+        assert!(runtime.running_exec_ids().await.is_empty());
+        assert!(receiver.try_recv().is_none());
+    }
+}
+
+#[tokio::test]
+async fn background_collection_aborts_without_accepting_a_page_or_advancing() {
+    use pb::{exec_client_message::Message, shell_result::Result as Shell};
+    for mode in ["stream", "inferred", "explicit", "foreground", "id-only"] {
+        let runtime = CursorToolRuntime::default();
+        let (sender, mut receiver) = tool_result_channel();
+        let first = unwrap_exec(
+            start(&runtime, &sender, &call(), &context(), None)
+                .await
+                .unwrap(),
+        );
+        let mut reply = inventory(first.id);
+        if mode == "stream" {
+            reply.message = Some(Message::ShellStream(pb::ShellStream {
+                event: Some(pb::shell_stream::Event::Backgrounded(Default::default())),
+            }));
+        } else {
+            let Some(Message::ShellResult(shell)) = &mut reply.message else {
+                unreachable!()
+            };
+            shell.is_background = match mode {
+                "explicit" => Some(true),
+                "foreground" => Some(false),
+                _ => None,
+            };
+            let Some(Shell::Success(value)) = shell.result.as_mut() else {
+                unreachable!()
+            };
+            value.shell_id = Some(12);
+            if mode != "id-only" {
+                value.background_reason = Some(pb::ShellBackgroundReason::UserRequest as i32);
+            }
+        }
+        let ClientExecEvent::Messages(messages) =
+            codec::client_event(&reply, &runtime).await.unwrap()
+        else {
+            panic!("missing collection response");
+        };
+        if matches!(mode, "foreground" | "id-only") {
+            assert_eq!(messages.len(), 3, "{mode}");
+            assert_ne!(unwrap_exec(messages).id, first.id);
+            assert!(receiver.try_recv().is_none());
+            runtime.drain_running().await;
+            continue;
+        }
+        assert_eq!(messages.len(), 2, "{mode}");
+        assert_eq!(messages[0], codec::abort(first.id), "{mode}");
+        assert_eq!(completed_card(&messages[1]).call_id, shell_call_id(&first));
+        let parent = receiver.try_recv().unwrap().unwrap();
+        assert_eq!(parent.result().call_id, "search-call");
+        assert!(parent.result().is_error);
+        assert!(runtime.running_exec_ids().await.is_empty());
+        assert!(matches!(
+            codec::client_event(&inventory(first.id), &runtime)
+                .await
+                .unwrap(),
+            ClientExecEvent::Pending
+        ));
+        assert!(receiver.try_recv().is_none());
+    }
 }
 
 #[tokio::test]
@@ -719,10 +829,13 @@ async fn overflowing_collection_aborts_exec_and_reports_one_original_tool_error(
         )),
         ..Default::default()
     };
-    assert!(matches!(
-        codec::client_event(&output, &runtime).await.unwrap(),
-        ClientExecEvent::Messages(_)
-    ));
+    let ClientExecEvent::Messages(messages) = codec::client_event(&output, &runtime).await.unwrap()
+    else {
+        panic!("missing collector abort");
+    };
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0], codec::abort(exec.id));
+    assert_eq!(completed_card(&messages[1]).call_id, shell_call_id(&exec));
     let completion = receiver.recv().await.unwrap().unwrap();
     assert_eq!(completion.result().call_id, "search-call");
     assert!(completion.result().is_error);

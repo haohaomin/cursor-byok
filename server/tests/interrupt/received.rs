@@ -1279,3 +1279,145 @@ async fn assert_turns(
         }
     }
 }
+
+#[tokio::test]
+async fn cancelled_mcp_call_keeps_its_dispatched_route_after_a_parallel_catalog_refresh() {
+    use pb::{
+        agent_server_message::Message as Server, exec_server_message::Message as Exec,
+        tool_call::Tool,
+    };
+
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut events = tool_response(
+        "lookup",
+        "CallMcpTool",
+        r#"{"server":"repo","toolName":"find","arguments":{"query":"hello"}}"#,
+    );
+    events.pop();
+    events.extend([
+        ModelEvent::ToolCallStart {
+            index: 1,
+            call_id: "refresh".into(),
+            name: "GetMcpTools".into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 1,
+            delta: r#"{"server":"repo"}"#.into(),
+        },
+        ModelEvent::ToolCallEnd { index: 1 },
+        ModelEvent::Done(FinishReason::ToolUse),
+    ]);
+    provider.push(events);
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let handle = registry.get_or_create("cancel-request").await.unwrap();
+    let mut output = handle.subscribe();
+    let mut message = client_run();
+    let Some(pb::agent_client_message::Message::RunRequest(request)) = &mut message.message else {
+        unreachable!()
+    };
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        &mut request.action.as_mut().unwrap().action
+    else {
+        unreachable!()
+    };
+    action.request_context = Some(pb::RequestContext {
+        mcp_meta_tool_options: Some(pb::McpMetaToolOptions {
+            enabled: true,
+            mcp_descriptors: vec![pb::McpDescriptor {
+                server_name: "provider-before-refresh".into(),
+                server_identifier: "repo".into(),
+                tools: vec![pb::McpToolDescriptor {
+                    tool_name: "find".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        }),
+        ..Default::default()
+    });
+    append(&handle, 0, message).await;
+    let mut seq = 1;
+    let mut dispatched = None;
+    let mut cards = Vec::new();
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&payload).unwrap()["error"]["code"],
+                "canceled"
+            );
+            break;
+        }
+        match pb::AgentServerMessage::decode(payload).unwrap().message {
+            Some(Server::ExecServerMessage(exec)) => match exec.message.unwrap() {
+                Exec::McpArgs(args) => {
+                    assert_eq!(args.provider_identifier, "provider-before-refresh");
+                    assert!(dispatched.replace(args).is_none());
+                }
+                Exec::McpStateExecArgs(_) => {
+                    // The empty catalog removes the route while the call is still pending.
+                    let reply = pb::ExecClientMessage {
+                        id: exec.id,
+                        message: Some(pb::exec_client_message::Message::McpStateExecResult(
+                            pb::McpStateExecResult {
+                                result: Some(pb::mcp_state_exec_result::Result::Success(
+                                    Default::default(),
+                                )),
+                            },
+                        )),
+                        ..Default::default()
+                    };
+                    append(
+                        &handle,
+                        seq,
+                        pb::AgentClientMessage {
+                            message: Some(pb::agent_client_message::Message::ExecClientMessage(
+                                reply,
+                            )),
+                        },
+                    )
+                    .await;
+                    seq += 1;
+                }
+                other => panic!("{other:?}"),
+            },
+            Some(Server::InteractionUpdate(update)) => {
+                if let Some(pb::interaction_update::Message::ToolCallCompleted(done)) =
+                    update.message
+                {
+                    cards.push(done.call_id.clone());
+                    match done.tool_call.unwrap().tool.unwrap() {
+                        Tool::GetMcpToolsToolCall(list) => {
+                            assert!(matches!(
+                                list.result.unwrap().result,
+                                Some(pb::get_mcp_tools_agent_result::Result::Success(_))
+                            ));
+                            append(&handle, seq, runtime_cancel_action()).await;
+                            seq += 1;
+                        }
+                        Tool::McpToolCall(card) => {
+                            assert_eq!(card.args.unwrap(), dispatched.take().unwrap());
+                            assert!(
+                                matches!(card.result.unwrap().result, Some(pb::mcp_tool_result::Result::Error(e)) if e.error.contains("cancelled"))
+                            );
+                        }
+                        other => panic!("{other:?}"),
+                    }
+                }
+            }
+            _ => {}
+        }
+        acknowledge_kv(&handle, &mut seq, &frame).await;
+    }
+    assert_eq!(cards, ["refresh", "lookup"]);
+    assert!(dispatched.is_none());
+}

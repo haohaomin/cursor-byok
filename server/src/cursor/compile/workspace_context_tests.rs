@@ -59,6 +59,7 @@ fn only_multi_root_context_warns_about_ambiguous_file_references() {
         vec!["/repo/a", "/repo/b"],
         vec!["/repo/b", "/repo/a"],
         vec!["/libs/shared", "/project/shared"],
+        vec![r"C:\work\%DEMO_ROOT%", r"D:\work\other"],
     ] {
         let text = context::compile_context(&workspace(&paths, "/repo/b"), "");
         let multi = paths.len() > 1;
@@ -66,7 +67,13 @@ fn only_multi_root_context_warns_about_ambiguous_file_references() {
         assert_eq!(text.contains("exact workspace folder display name"), multi);
         assert_eq!(text.contains("only if it is unique"), multi);
         assert_eq!(text.contains("duplicate or unknown"), multi);
+        assert_eq!(text.contains("slash or backslash"), multi);
+        assert_eq!(text.contains("leading or trailing whitespace"), multi);
         assert_eq!(text.contains("absolute POSIX path"), multi);
+        assert_eq!(text.contains("plain text for literal `%NAME%`"), multi);
+        for path in &paths {
+            assert!(text.contains(path), "keep the original root {path}");
+        }
         assert_eq!(
             text.contains("full path and line range in plain text"),
             multi

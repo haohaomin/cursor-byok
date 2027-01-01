@@ -21,6 +21,8 @@ use tokio_util::sync::CancellationToken;
 
 #[path = "responses_tool_history/chat_details.rs"]
 mod chat_details;
+#[path = "responses_tool_history/chat_finish.rs"]
+mod chat_finish;
 #[path = "responses_tool_history/deepseek.rs"]
 mod deepseek;
 
@@ -346,6 +348,32 @@ async fn chat_fragmented_tool_identity_survives_checkpoint_and_responses_replay(
 }
 
 #[tokio::test]
+async fn null_identity_placeholders_in_argument_deltas_keep_the_original_call() {
+    verify_replay(
+        ProviderKind::OpenAiChat,
+        vec![
+            chat_frame(
+                json!({"index":0,"id":CALL_ID,"function":{"name":"Read","arguments":"{\"path\":"}}),
+            ),
+            chat_frame(
+                json!({"index":0,"id":null,"function":{"name":null,"arguments":"\"test.txt\"}"}}),
+            ),
+            json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]}),
+        ],
+    )
+    .await;
+
+    let mut header = snapshot_call();
+    header["arguments"] = json!("");
+    header["status"] = json!("in_progress");
+    verify_replay(ProviderKind::OpenAiResponses, vec![
+        json!({"type":"response.output_item.added","output_index":0,"item":header}),
+        json!({"type":"response.function_call_arguments.delta","output_index":0,"item_id":null,"delta":snapshot_call()["arguments"]}),
+        json!({"type":"response.completed","response":{"output":[snapshot_call()]}}),
+    ]).await;
+}
+
+#[tokio::test]
 async fn chat_parallel_headers_with_a_shared_prefix_keep_argumentless_calls() {
     let source = Endpoint::new(vec![
         json!({"choices":[{"delta":{"tool_calls":[
@@ -367,6 +395,69 @@ async fn chat_parallel_headers_with_a_shared_prefix_keep_argumentless_calls() {
         assert_eq!(call.call_id, id);
         assert_eq!(call.name, name);
         assert_eq!(call.arguments, json!({}));
+    }
+}
+
+#[tokio::test]
+async fn chat_wrong_argument_types_cannot_create_empty_or_reuse_prior_calls() {
+    let call = |args: Value| {
+        chat_frame(json!({
+            "index":0, "id":CALL_ID, "function":{"name":"Write","arguments":args}
+        }))
+    };
+    let stop = json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]});
+    for bad in [
+        json!({"contents":"private-replacement"}),
+        json!([]),
+        Value::Null,
+        json!(42),
+    ] {
+        for prefix in [
+            None,
+            Some(call(json!(r#"{"path":"test","contents":"stale"}"#))),
+        ] {
+            let frames = prefix
+                .into_iter()
+                .chain([call(bad.clone()), stop.clone()])
+                .collect();
+            let source = Endpoint::new(frames).await;
+            let error = try_cycle_model(
+                source.provider(ProviderKind::OpenAiChat).as_ref(),
+                &[],
+                "test",
+            )
+            .await
+            .unwrap_err();
+            let reason = format!("{:?}", error.failure);
+            assert!(reason.contains("arguments"), "{reason}");
+            assert!(!reason.contains("private-replacement"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn chat_malformed_tool_identity_cannot_authorize_an_earlier_call() {
+    for change in [
+        json!({"index":0,"id":{"value":"private-id"}}),
+        json!({"index":0,"function":{"name":["private-id"]}}),
+        json!({"index":0,"function":42}),
+    ] {
+        let source = Endpoint::new(vec![
+            chat_frame(json!({"index":0,"id":CALL_ID,"function":{"name":"Read","arguments":"{}"}})),
+            chat_frame(change),
+            json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]}),
+        ])
+        .await;
+        let error = try_cycle_model(
+            source.provider(ProviderKind::OpenAiChat).as_ref(),
+            &[],
+            "test",
+        )
+        .await
+        .unwrap_err();
+        let reason = format!("{:?}", error.failure);
+        assert!(reason.contains("tool"), "{reason}");
+        assert!(!reason.contains("private-id"));
     }
 }
 
@@ -561,6 +652,57 @@ async fn responses_tool_cannot_move_or_change_kind_during_stream() {
 }
 
 #[tokio::test]
+async fn responses_reformatted_arguments_replay_once_without_changing_the_call() {
+    let item = snapshot_call();
+    let mut header = item.clone();
+    header["arguments"] = json!("");
+    header["status"] = json!("in_progress");
+    verify_replay(
+        ProviderKind::OpenAiResponses,
+        vec![
+            json!({"type":"response.output_item.added","output_index":0,"item":header}),
+            json!({"type":"response.function_call_arguments.delta","output_index":0,
+                "item_id":item["id"],"delta":"{\"path\":"}),
+            json!({"type":"response.function_call_arguments.delta","output_index":0,
+                "item_id":item["id"],"delta":" \"test.txt\"}"}),
+            json!({"type":"response.function_call_arguments.done","output_index":0,
+                "item_id":item["id"],"arguments":item["arguments"]}),
+            json!({"type":"response.output_item.done","output_index":0,"item":item}),
+            json!({"type":"response.completed","response":{"output":[item]}}),
+        ],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn responses_reformatted_arguments_must_preserve_every_json_token() {
+    for (delta, final_args) in [
+        (r#"{"path": "a b"}"#, r#"{"path":"ab"}"#),
+        (r#"{"path": "a\" b"}"#, r#"{"path":"a\"b"}"#),
+        (r#"{"n": 9007199254740993}"#, r#"{"n":9007199254740992}"#),
+        (r#"{"n": 0,"n":1}"#, r#"{"n":1}"#),
+        (r#"{"n": 1 2}"#, r#"{"n":12}"#),
+        (r#"{"n": 1}"#, r#"{"n": 1 0}"#),
+    ] {
+        let mut item = snapshot_call();
+        item["arguments"] = json!(final_args);
+        let source = Endpoint::new(vec![
+            json!({"type":"response.function_call_arguments.delta","output_index":0,"delta":delta}),
+            json!({"type":"response.completed","response":{"output":[item]}}),
+        ])
+        .await;
+        let failure = try_cycle_model(
+            source.provider(ProviderKind::OpenAiResponses).as_ref(),
+            &[],
+            "test",
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{:?}", failure.failure).contains("arguments"));
+    }
+}
+
+#[tokio::test]
 async fn responses_argument_completion_is_final_even_before_call_metadata() {
     let item = snapshot_call();
     let mut header = item.clone();
@@ -582,6 +724,11 @@ async fn responses_argument_completion_is_final_even_before_call_metadata() {
             json!({"type":"response.function_call_arguments.done","output_index":0}),
             complete.clone(),
         ],
+        vec![
+            added.clone(),
+            json!({"type":"response.function_call_arguments.delta","output_index":0}),
+            complete.clone(),
+        ],
         vec![prefix.clone(), delta.clone(), complete.clone()],
         vec![prefix, complete.clone()],
         vec![added, done(args), delta, complete.clone()],
@@ -600,6 +747,102 @@ async fn responses_argument_completion_is_final_even_before_call_metadata() {
     let result = cycle(source.provider(ProviderKind::OpenAiResponses).as_ref(), &[]).await;
     assert_eq!(result.calls.len(), 1);
     assert_eq!(result.calls[0].arguments, json!({"path":"test.txt"}));
+}
+
+#[tokio::test]
+async fn responses_malformed_tool_identity_cannot_authorize_an_earlier_call() {
+    let item = snapshot_call();
+    let added = json!({"type":"response.output_item.added","output_index":0,"item":item});
+    let complete = json!({"type":"response.completed","response":{"output":[item]}});
+    let mut cases = vec![
+        vec![
+            added.clone(),
+            json!({"type":"response.function_call_arguments.delta",
+            "output_index":0,"item_id":false,"delta":""}),
+            complete.clone(),
+        ],
+        vec![
+            added.clone(),
+            json!({"type":"response.function_call_arguments.done",
+            "output_index":0,"item_id":42,"arguments":item["arguments"]}),
+            complete.clone(),
+        ],
+    ];
+    for field in ["id", "call_id", "name"] {
+        let mut changed = item.clone();
+        changed[field] = json!({"value":"private-id"});
+        cases.push(vec![
+            added.clone(),
+            json!({"type":"response.output_item.done",
+            "output_index":0,"item":changed}),
+            complete.clone(),
+        ]);
+        cases.push(vec![
+            added.clone(),
+            json!({"type":"response.completed","response":{"output":[changed]}}),
+        ]);
+    }
+    for frames in cases {
+        let source = Endpoint::new(frames).await;
+        let error = try_cycle_model(
+            source.provider(ProviderKind::OpenAiResponses).as_ref(),
+            &[],
+            "test",
+        )
+        .await
+        .unwrap_err();
+        let reason = format!("{:?}", error.failure);
+        assert!(reason.contains("tool"), "{reason}");
+        assert!(!reason.contains("private-id"));
+    }
+}
+
+#[tokio::test]
+async fn responses_malformed_arguments_cannot_authorize_an_earlier_snapshot() {
+    let item = snapshot_call();
+    let added = json!({"type":"response.output_item.added","output_index":0,"item":item});
+    let complete = json!({"type":"response.completed","response":{"output":[item]}});
+    for bad in [
+        json!({"path":"private-replacement"}),
+        json!([]),
+        Value::Null,
+        json!(42),
+    ] {
+        let mut changed = item.clone();
+        changed["arguments"] = bad.clone();
+        for frames in [
+            vec![
+                json!({"type":"response.output_item.added","output_index":0,"item":changed}),
+                complete.clone(),
+            ],
+            vec![
+                added.clone(),
+                json!({"type":"response.function_call_arguments.delta","output_index":0,"delta":bad}),
+                complete.clone(),
+            ],
+            vec![
+                added.clone(),
+                json!({"type":"response.output_item.done","output_index":0,"item":changed}),
+                complete.clone(),
+            ],
+            vec![
+                added.clone(),
+                json!({"type":"response.completed","response":{"output":[changed]}}),
+            ],
+        ] {
+            let source = Endpoint::new(frames).await;
+            let error = try_cycle_model(
+                source.provider(ProviderKind::OpenAiResponses).as_ref(),
+                &[],
+                "test",
+            )
+            .await
+            .unwrap_err();
+            let reason = format!("{:?}", error.failure);
+            assert!(reason.contains("arguments"), "{reason}");
+            assert!(!reason.contains("private-replacement"));
+        }
+    }
 }
 
 #[tokio::test]
@@ -764,8 +1007,14 @@ async fn responses_added_arguments_reach_history_once() {
     };
     let full = added(r#"{"path":"test.txt"}"#);
     let complete = json!({"type":"response.completed","response":{}});
+    let mut header = snapshot_call();
+    header.as_object_mut().unwrap().remove("arguments");
     for frames in [
         vec![full.clone(), complete.clone()],
+        vec![
+            full.clone(),
+            json!({"type":"response.completed","response":{"output":[header]}}),
+        ],
         vec![
             added(r#"{"path":"#),
             json!({"type":"response.function_call_arguments.delta",

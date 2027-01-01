@@ -47,6 +47,22 @@ fn self_fork_uses_current_conversation_and_keeps_root_and_background() {
 }
 
 #[test]
+fn omitted_role_identifies_a_fork_but_does_not_relabel_a_resumed_task() {
+    let context = exec_context();
+    for (id, expected) in [("self", "generalPurpose"), ("existing", "")] {
+        let mut task = fork(id);
+        task.arguments
+            .as_object_mut()
+            .unwrap()
+            .remove("subagent_type");
+        let wire = args(&context, &task);
+        assert_eq!(wire.subagent_type, expected);
+        assert_eq!(wire.run_in_background, Some(true));
+        assert!(task.arguments.get("subagent_type").is_none());
+    }
+}
+
+#[test]
 fn resume_trims_only_the_edges_of_the_dispatched_id() {
     let context = exec_context();
     for id in ["Self-123", "worker one", "work\u{85}er"] {

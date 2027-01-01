@@ -84,7 +84,7 @@ function fixture(locale = "zh-CN") {
     proxySettings: () => new Promise((resolve, reject) => reads.push({ resolve, reject })),
     setProxySettings: () => { writes++; return denied(); },
   }, { get: (target, key) => target[key] ?? denied });
-  const leaves = Object.fromEntries(["PageContent", "LegacyModelImport", "AppLifecycleSettingsCard", "CursorPromptsCard", "CommitSettingsCard",
+  const leaves = Object.fromEntries(["PageContent", "LegacyModelImport", "ConversationStorageRow", "AppLifecycleSettingsCard", "CursorPromptsCard", "CommitSettingsCard",
     "CompactionSettingsCard", "AppApiSettingsCard", "ImageGenerationSettingsCard", "ExternalApiSettingsCard", "ExploreSettingsCard",
     "PricingSettingsCard", "TabSettingsCard", "DestructiveConfirm", "FormField", "Select", "Checkbox"].map(name => [name, leaf]));
   const cardBindings = { t, styles: {}, TitledCard, Button, TextInput, Select: leaf, Checkbox: leaf };

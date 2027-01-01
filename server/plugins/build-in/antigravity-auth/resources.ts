@@ -305,8 +305,9 @@ export function quotaExhaustedPatch(
   data: AccountData,
   error?: string,
   nowMs = Date.now(),
+  retryAfter?: string,
 ): ResourcePatch {
-  const coolingUntilMs = quotaRetryAtMs(error, data.quota?.coolingUntilMs, nowMs);
+  const coolingUntilMs = quotaRetryAtMs(error, data.quota?.coolingUntilMs, nowMs, retryAfter);
   const quota: AccountQuota = {
     planLabel: data.quota?.planLabel ?? "Antigravity / Gemini",
     limitReached: true,

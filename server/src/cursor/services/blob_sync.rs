@@ -343,21 +343,14 @@ impl BlobSynchronizer {
             });
             return Ok(());
         }
-        if !self.publish_if_stored(blob_id).await? {
+        let Some(data) = self.inner.store.claim_cached_blob(blob_id).await? else {
             return Err(Error::Store(format!(
                 "missing stored blob {}",
                 blob_id.to_base64()
             )));
-        }
-        Ok(())
-    }
-
-    pub(crate) async fn publish_if_stored(&self, blob_id: &BlobId) -> Result<bool> {
-        let Some(data) = self.inner.store.claim_cached_blob(blob_id).await? else {
-            return Ok(false);
         };
         self.set_until(blob_id, &data, None).await?;
-        Ok(true)
+        Ok(())
     }
 
     // The caller groups independent children only. On rejection, drain the
@@ -505,16 +498,31 @@ impl BlobSynchronizer {
         let bytes = self.get(&id).await?.ok_or_else(|| {
             Error::Protocol(format!("missing user message text Blob {}", id.to_base64()))
         })?;
-        let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
-        user.text = String::from_utf8_lossy(bytes).into_owned();
+        Self::decode_text(user, &bytes);
         Ok(())
+    }
+
+    pub(crate) async fn hydrate_cached_text(&self, user: &mut pb::UserMessage) -> Result<bool> {
+        let Some(raw) = user.pending_text_blob() else {
+            return Ok(true);
+        };
+        let Some(bytes) = self.cached(&BlobId::from_bytes(raw)?).await? else {
+            return Ok(false);
+        };
+        Self::decode_text(user, &bytes);
+        Ok(true)
+    }
+
+    fn decode_text(user: &mut pb::UserMessage, bytes: &[u8]) {
+        let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+        user.text = String::from_utf8_lossy(bytes).into_owned();
     }
 
     pub(in crate::cursor) fn replay_ids(&self) -> &ReplayBlobIds {
         &self.inner.replay_ids
     }
 
-    pub async fn get(&self, blob_id: &BlobId) -> Result<Option<Vec<u8>>> {
+    async fn cached(&self, blob_id: &BlobId) -> Result<Option<Vec<u8>>> {
         if let Some(data) = self.inner.store.claim_cached_blob(blob_id).await? {
             self.inner.replay_ids.observe(blob_id, &data);
             if let Some(trace) = self.inner.handle.trace() {
@@ -529,6 +537,13 @@ impl BlobSynchronizer {
                     }),
                 );
             }
+            return Ok(Some(data));
+        }
+        Ok(None)
+    }
+
+    pub async fn get(&self, blob_id: &BlobId) -> Result<Option<Vec<u8>>> {
+        if let Some(data) = self.cached(blob_id).await? {
             return Ok(Some(data));
         }
         // A draining checkpoint can still read local data. Never wait on the

@@ -14,9 +14,11 @@ use super::CheckpointBuilder;
 
 #[derive(Clone)]
 pub(super) struct TurnFrontier {
-    pub(super) preceding: Vec<BlobId>,
-    pub(super) current_id: Option<BlobId>,
-    pub(super) current: pb::AgentConversationTurnStructure,
+    preceding: Vec<BlobId>,
+    current_id: Option<BlobId>,
+    // Imported turn bytes alone do not establish local dependency edges.
+    indexed_steps: usize,
+    current: pb::AgentConversationTurnStructure,
 }
 
 // The desktop checks this suffix against its visible bubbles before continuing.
@@ -164,11 +166,12 @@ impl CheckpointBuilder {
                 self.sync.request_id(),
             )
             .await?;
-            let id = persist_turn(&self.sync, &current).await?;
+            let id = persist_turn(&self.sync, &current, None).await?;
             if index + 1 == presentation.next_users.len() {
                 self.turn = Some(TurnFrontier {
                     preceding: ids.clone(),
                     current_id: Some(id.clone()),
+                    indexed_steps: 0,
                     current,
                 });
             }
@@ -217,7 +220,9 @@ impl CheckpointBuilder {
             turn.current.steps.push(id.as_bytes().to_vec());
         }
         if changed || turn.current_id.is_none() {
-            turn.current_id = Some(persist_turn(&self.sync, &turn.current).await?);
+            let prefix = turn.current_id.as_ref().map(|id| (id, turn.indexed_steps));
+            turn.current_id = Some(persist_turn(&self.sync, &turn.current, prefix).await?);
+            turn.indexed_steps = turn.current.steps.len();
         }
         let mut ids = turn.preceding.clone();
         ids.push(
@@ -254,11 +259,12 @@ impl CheckpointBuilder {
                 self.turn = Some(TurnFrontier {
                     preceding: base_ids,
                     current_id: None,
+                    indexed_steps: 0,
                     current,
                 });
                 return Ok(());
             }
-            base_ids.push(persist_turn(&self.sync, &current).await?);
+            base_ids.push(persist_turn(&self.sync, &current, None).await?);
         }
         let Some((current_id, preceding)) = base_ids.split_last() else {
             return Ok(());
@@ -280,6 +286,7 @@ impl CheckpointBuilder {
         self.turn = Some(TurnFrontier {
             preceding: preceding.to_vec(),
             current_id: Some(current_id.clone()),
+            indexed_steps: 0,
             current,
         });
         Ok(())
@@ -305,18 +312,29 @@ pub(super) fn read_image_edge(call: &pb::ToolCall) -> Result<Option<BlobEdge>> {
 }
 
 pub(super) async fn persist_turn(
-    sync: &crate::cursor::services::blob_sync::BlobSynchronizer,
+    sync: &BlobSynchronizer,
     turn: &pb::AgentConversationTurnStructure,
+    prefix: Option<(&BlobId, usize)>,
 ) -> Result<BlobId> {
     let wrapper = pb::ConversationTurnStructure {
         turn: Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn.clone())),
     };
-    let mut edges = Vec::with_capacity(turn.steps.len() + 1);
+    // The wire turn always contains all step IDs. Locally the preceding
+    // immutable turn already links its user and every step up to start.
+    let (child, field_name, start) = match prefix {
+        Some((id, count)) if count > 0 => (id.clone(), "agent_conversation_turn.prefix", count),
+        _ => (
+            BlobId::from_bytes(&turn.user_message)?,
+            "agent_conversation_turn.user_message",
+            0,
+        ),
+    };
+    let mut edges = Vec::with_capacity(turn.steps.len() - start + 1);
     edges.push(BlobEdge {
-        child: BlobId::from_bytes(&turn.user_message)?,
-        field_name: "agent_conversation_turn.user_message".into(),
+        child,
+        field_name: field_name.into(),
     });
-    for (index, raw_id) in turn.steps.iter().enumerate() {
+    for (index, raw_id) in turn.steps.iter().enumerate().skip(start) {
         edges.push(BlobEdge {
             child: BlobId::from_bytes(raw_id)?,
             field_name: format!("agent_conversation_turn.steps[{index}]"),
@@ -438,6 +456,113 @@ async fn turn(store: &Store, raw: &[u8]) -> Result<Option<pb::AgentConversationT
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn builder(store: &Store, base: Option<pb::ConversationStateStructure>) -> CheckpointBuilder {
+        use crate::cursor::{
+            services::observability::CursorTraceService,
+            transport::{OutputHub, TransportHandle},
+        };
+        let (commands, _receiver) = tokio::sync::mpsc::channel(1);
+        let handle = TransportHandle::new(
+            "turn".into(),
+            commands,
+            std::sync::Arc::new(OutputHub::default()),
+            CursorTraceService::new(store.clone()).recorder("turn"),
+        );
+        let mut sync = BlobSynchronizer::new("turn".into(), store.clone(), handle);
+        sync.defer_sets(Default::default());
+        CheckpointBuilder::new(store.clone(), sync, base)
+    }
+
+    async fn append(builder: &mut CheckpointBuilder, texts: &[&str]) -> BlobId {
+        let mut steps = crate::cursor::checkpoint::StepBuffer::default();
+        for text in texts {
+            steps.text_delta(text);
+            steps.finish_text();
+        }
+        builder
+            .project_turns(1, &steps.take())
+            .await
+            .unwrap()
+            .pop()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn turn_extensions_index_each_step_once_and_keep_branches_independent() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let mut main = builder(&store, None);
+        main.turn_users.push(pb::UserMessage {
+            message_id: "input".into(),
+            ..Default::default()
+        });
+        let first = append(&mut main, &["start", "shared"]).await;
+        let mut branch = main.clone();
+        let mut latest = first.clone();
+        for i in 0..12 {
+            latest = append(&mut main, &[&format!("main {i}")]).await;
+        }
+        assert_eq!(append(&mut main, &[]).await, latest);
+        let fork = append(&mut branch, &["fork"]).await;
+        let steps: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT child_blob_id FROM blob_edges
+             WHERE field_name GLOB 'agent_conversation_turn.steps*'",
+        )
+        .fetch_all(store.pool())
+        .await
+        .unwrap();
+        for (root, size) in [(first, 2), (latest, 14), (fork, 3)] {
+            let snapshot = turn(&store, root.as_bytes()).await.unwrap().unwrap();
+            assert_eq!(snapshot.steps.len(), size);
+            let reachable = store.blob_closure(&[root]).await.unwrap();
+            assert!(reachable.contains(&BlobId::from_bytes(&snapshot.user_message).unwrap()));
+            for id in &steps {
+                assert_eq!(
+                    reachable.contains(&BlobId::from_bytes(id).unwrap()),
+                    snapshot.steps.contains(id),
+                    "a branch must reach exactly its own steps"
+                );
+            }
+        }
+        assert_eq!(steps.len(), 15);
+        assert_eq!(
+            steps.iter().collect::<std::collections::HashSet<_>>().len(),
+            15
+        );
+    }
+
+    #[tokio::test]
+    async fn an_imported_turn_needs_local_edges_before_reusing_its_steps() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let user = store.put_blob(b"imported user", &[]).await.unwrap();
+        let step = store.put_blob(b"imported step", &[]).await.unwrap();
+        let data = pb::ConversationTurnStructure {
+            turn: Some(
+                pb::conversation_turn_structure::Turn::AgentConversationTurn(
+                    pb::AgentConversationTurnStructure {
+                        user_message: user.as_bytes().to_vec(),
+                        steps: vec![step.as_bytes().to_vec()],
+                        ..Default::default()
+                    },
+                ),
+            ),
+        }
+        .encode_to_vec();
+        let imported = store.put_blob(&data, &[]).await.unwrap();
+        let mut restored = builder(
+            &store,
+            Some(pb::ConversationStateStructure {
+                turns: vec![imported.as_bytes().to_vec()],
+                ..Default::default()
+            }),
+        );
+        for text in ["new", "later"] {
+            let latest = append(&mut restored, &[text]).await;
+            let reachable = store.blob_closure(&[latest]).await.unwrap();
+            assert!(reachable.contains(&user));
+            assert!(reachable.contains(&step));
+        }
+    }
 
     #[test]
     fn agent_message_dispatch_marks_only_success_as_backgrounded() {

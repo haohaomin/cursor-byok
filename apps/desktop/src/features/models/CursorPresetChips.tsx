@@ -18,7 +18,7 @@ export function CursorPresetChips({ type, baseUrl, onPick }: { type: ModelType; 
           title={preset.keyHint}
           onClick={() => onPick(preset)}
         >
-          <img className={styles.icon} src={preset.icon} alt="" />
+          {preset.icon && <img className={styles.icon} src={preset.icon} alt="" />}
           {preset.name}
         </button>;
       })}

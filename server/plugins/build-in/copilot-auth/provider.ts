@@ -1,4 +1,4 @@
-import { requestError } from "cursor-byok:provider";
+import { requestError, retryAfterDelayMs } from "cursor-byok:provider";
 import type { JsonValue, PluginContext } from "cursor-byok:plugin";
 import type {
   LlmMessage,
@@ -104,32 +104,6 @@ export function isBareForbidden(body: string): boolean {
 function hostCanRetryStatus(status: number): boolean {
   // Match the host's typed HTTP policy. A bare edge 403 is a plugin-only recovery.
   return status === 408 || status === 425 || status === 429 || (status >= 500 && status <= 599);
-}
-
-// Accept decimal seconds and the standard HTTP date formats, rather than V8's
-// permissive Date.parse accepting numbers, loose dates, or mismatched weekdays.
-function retryAfterDelayMs(header: string | undefined): number | null {
-  const value = header?.trim();
-  if (!value) return null;
-  if (/^\d+$/.test(value)) return Number(value) * 1_000;
-  const normalized = value.replace(
-    /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2} GMT)$/,
-    (_, weekday, day, month, shortYear, clock) => {
-      const year = Number(shortYear);
-      return `${weekday.slice(0, 3)}, ${day} ${month} ${
-        year < 70 ? 2000 + year : 1900 + year
-      } ${clock}`;
-    },
-  ).replace(
-    /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) {1,2}(\d{1,2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/,
-    (_, weekday, month, day, clock, year) =>
-      `${weekday}, ${day.padStart(2, "0")} ${month} ${year} ${clock} GMT`,
-  ).replace(/ [+-]0000$/, " GMT");
-  const comparison = normalized.replace(/:60 GMT$/, ":59 GMT");
-  const timestamp = Date.parse(comparison);
-  if (!Number.isFinite(timestamp) || new Date(timestamp).toUTCString() !== comparison) return null;
-  const leapSecond = comparison === normalized ? 0 : 1_000;
-  return Math.max(0, timestamp + leapSecond - Date.now());
 }
 
 function isQuotaError(error: HttpError): boolean {

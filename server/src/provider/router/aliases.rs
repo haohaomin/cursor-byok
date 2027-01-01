@@ -87,11 +87,12 @@ impl ProviderRouter {
                 selected.strip_images |= invocation.request.model.strip_images;
                 selected.inherit_model_options = false;
                 routed.request.model = selected.clone();
-                routed.call_state = invocation.call_state.candidate(&target_id, Duration::from_secs(settings.connect_timeout_seconds)).with_alias_attempt(crate::model::ModelAliasCall {
+                let connection = Arc::new(crate::network::ConnectionAttempt::new(Duration::from_secs(settings.connect_timeout_seconds)));
+                routed.call_state = invocation.call_state.candidate(&target_id).with_alias_attempt(crate::model::ModelAliasCall {
                     group_call_id: format!("{}:{}", invocation.run_id, invocation.provider_call_index),
                     alias_id: alias.id.clone(), alias_name: alias.config.display_name.clone(), target_id: target_id.clone(),
                     attempt_index: invocation.call_state.alias_attempt_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-                });
+                }, connection.clone());
                 let attempt_token = cancellation.child_token();
                 let attempt_guard = attempt_token.clone().drop_guard();
                 let mut stream = router.stream(routed, attempt_token);
@@ -104,7 +105,7 @@ impl ProviderRouter {
                     let event = tokio::select! {
                         biased;
                         _ = cancellation.cancelled() => Some(Err(Error::Cancelled)),
-                        _ = tokio::time::sleep_until(deadline), if !emitted => Some(Err(crate::provider::failure::ProviderFailure::transient("model group first response timed out").into())),
+                        _ = tokio::time::sleep_until(deadline), if !emitted => Some(Err(crate::provider::failure::ProviderFailure::timeout(Some(&connection), "model group first response timed out").into())),
                         event = stream.next() => event,
                     };
                     let Some(event) = event else { break; };
@@ -148,7 +149,7 @@ impl ProviderRouter {
                 drop(stream);
                 if cancellation.is_cancelled() { Err(Error::Cancelled)?; }
                 if let Some(candidate_error) = error {
-                    router.alias_health.finish(&source_model, health_generation, route, Some(&candidate_error), &settings);
+                    router.alias_health.finish(&source_model, health_generation, connection.route(), Some(&candidate_error), &settings);
                     if emitted || existing_binding.is_some() || !is_failover_error(&candidate_error) {
                         Err(candidate_error)?;
                     } else {
@@ -157,7 +158,7 @@ impl ProviderRouter {
                     }
                 }
                 if completed {
-                    router.alias_health.finish(&source_model, health_generation, route, None, &settings);
+                    router.alias_health.finish(&source_model, health_generation, None, None, &settings);
                     return;
                 }
                 last_error = Some(Error::Provider("provider ended before a response".into()));

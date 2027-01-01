@@ -6,11 +6,10 @@ use crate::{
         protocol::proto::agent::v1 as pb,
         tools::{
             edit::{self, EditWrite},
-            mcp,
-            runtime::{ExecContext, TaskTarget},
+            runtime::{ExecContext, McpRoutes, TaskTarget},
         },
     },
-    model::ToolCall,
+    model::{missing_tool_arguments, ToolCall},
     Error, Result,
 };
 
@@ -128,7 +127,16 @@ pub(crate) fn request_args(
                 TaskTarget::Fork => (None, Some(context.conversation_id.clone())),
                 TaskTarget::Resume(id) => (Some(id.to_owned()), None),
             };
-            let subagent_type = optional_string("subagent_type").unwrap_or_default();
+            // Cursor copies this field into the next child request. An empty
+            // type cannot identify an idless kickoff. A resume already has a
+            // role and must not be reclassified as a new general-purpose task.
+            let subagent_type = match target {
+                TaskTarget::Resume(_) => optional_string("subagent_type").unwrap_or_default(),
+                TaskTarget::New | TaskTarget::Fork => {
+                    super::super::text::nonblank_or(context.task_role(call), "generalPurpose")
+                        .to_owned()
+                }
+            };
             Message::SubagentArgs(pb::SubagentArgs {
                 tool_call_id: call.call_id.clone(),
                 readonly: context.readonly_role(&subagent_type),
@@ -283,7 +291,7 @@ pub fn mcp_request(
     })
 }
 
-pub(crate) fn mcp_meta_args(call: &ToolCall, context: &ExecContext) -> Result<pb::McpArgs> {
+pub(crate) fn mcp_meta_args(call: &ToolCall, routes: &McpRoutes) -> Result<pb::McpArgs> {
     let required = |field: &str| {
         call.arguments
             .get(field)
@@ -293,8 +301,7 @@ pub(crate) fn mcp_meta_args(call: &ToolCall, context: &ExecContext) -> Result<pb
     };
     let server = required("server")?;
     let tool = required("toolName")?;
-    let route = context
-        .mcp_routes
+    let route = routes
         .get(&(server.into(), tool.into()))
         .ok_or_else(|| Error::Protocol(format!("MCP descriptor not found for {server}/{tool}")))?;
     if route.name.trim().is_empty()
@@ -319,7 +326,7 @@ pub(crate) fn mcp_meta_args(call: &ToolCall, context: &ExecContext) -> Result<pb
             "No input schema for {server}/{tool}. Use GetMcpTools with this server and toolName before calling it without arguments."
         )));
     }
-    if let Some(fields) = mcp::missing_keys(&route.input_schema, arguments) {
+    if let Some(fields) = missing_tool_arguments(&route.input_schema, arguments) {
         return Err(Error::Protocol(format!(
             "CallMcpTool arguments for {server}/{tool} require {fields}"
         )));
@@ -508,19 +515,17 @@ fn task_attachments(call: &ToolCall) -> Option<pb::SelectedContext> {
     let paths = call.arguments.get("file_attachments")?.as_array()?;
     let mut context = pb::SelectedContext::default();
     for path in paths.iter().filter_map(Value::as_str) {
-        let extension = std::path::Path::new(path)
+        // The workspace and BYOK may run on different platforms. Split the
+        // client path once, then keep any literal backslashes in the basename.
+        let filename = crate::cursor::client_path::file_name(path);
+        let extension = typed_path::Utf8UnixPath::new(filename)
             .extension()
-            .and_then(std::ffi::OsStr::to_str)
             .unwrap_or_default()
             .to_ascii_lowercase();
         if matches!(extension.as_str(), "mp4" | "mov" | "webm" | "mkv") {
             context.selected_videos.push(pb::SelectedVideo {
                 path: path.into(),
-                filename: std::path::Path::new(path)
-                    .file_name()
-                    .and_then(std::ffi::OsStr::to_str)
-                    .unwrap_or_default()
-                    .into(),
+                filename: filename.into(),
                 materialize_to_filesystem: true,
                 ..Default::default()
             });

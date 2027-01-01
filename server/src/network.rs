@@ -15,6 +15,9 @@ use crate::{
 const LOCAL_NO_PROXY: &str = "localhost,127.0.0.0/8,::1";
 const PROXY_CHECK_INTERVAL: Duration = Duration::from_secs(2);
 
+mod attempt;
+pub use attempt::ConnectionAttempt;
+pub(crate) use attempt::Phase as ConnectionPhase;
 mod proxy_fingerprint;
 mod websocket;
 pub(crate) use websocket::is_websocket_url;
@@ -87,31 +90,38 @@ impl NetworkClients {
 
     pub async fn plugin_client(
         &self,
-        connect_timeout: Option<Duration>,
+        attempt: Option<&ConnectionAttempt>,
     ) -> Result<reqwest::Client> {
+        let connect_timeout = attempt.map(|a| a.timeout);
         let cache_slot = usize::from(connect_timeout.is_some());
         let connect_timeout = connect_timeout.unwrap_or(Duration::from_secs(30));
         self.refresh_proxy_config().await;
-        if let Some((_, client)) = self.cache.read().await.plugin[cache_slot]
-            .clone()
-            .filter(|(timeout, _)| *timeout == connect_timeout)
-        {
+        let cached = |cache: &ClientCache| {
+            let (_, client) = cache.plugin[cache_slot]
+                .as_ref()
+                .filter(|(timeout, _)| *timeout == connect_timeout)?;
+            cache.record_route(attempt);
+            Some(client.clone())
+        };
+        if let Some(client) = cached(&*self.cache.read().await) {
             return Ok(client);
         }
         let mut cache = self.cache.write().await;
-        if let Some((_, client)) = cache.plugin[cache_slot]
-            .clone()
-            .filter(|(timeout, _)| *timeout == connect_timeout)
-        {
+        if let Some(client) = cached(&cache) {
             return Ok(client);
         }
-        let client = cache
+        let builder = cache
             .builder(&self.store)
             .await?
             .http1_only()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(connect_timeout)
-            .build()?;
+            .redirect(reqwest::redirect::Policy::none());
+        let client = if attempt.is_some() {
+            attempt::configure(builder, connect_timeout)
+        } else {
+            builder.connect_timeout(connect_timeout)
+        }
+        .build()?;
+        cache.record_route(attempt);
         cache.plugin[cache_slot] = Some((connect_timeout, client.clone()));
         Ok(client)
     }
@@ -119,27 +129,26 @@ impl NetworkClients {
     pub async fn provider_client(
         &self,
         timeout: Duration,
-        connect_timeout: Option<Duration>,
+        attempt: Option<&ConnectionAttempt>,
     ) -> Result<reqwest::Client> {
+        let connect_timeout = attempt.map(|a| a.timeout);
         let cache_slot = usize::from(connect_timeout.is_some());
         self.refresh_proxy_config().await;
-        if let Some((_, _, client)) = self.cache.read().await.provider[cache_slot]
-            .as_ref()
-            .filter(|(cached_timeout, cached_connect, _)| {
-                *cached_timeout == timeout && *cached_connect == connect_timeout
-            })
-        {
-            return Ok(client.clone());
+        let cached = |cache: &ClientCache| {
+            let (_, _, client) = cache.provider[cache_slot].as_ref().filter(
+                |(cached_timeout, cached_connect, _)| {
+                    *cached_timeout == timeout && *cached_connect == connect_timeout
+                },
+            )?;
+            cache.record_route(attempt);
+            Some(client.clone())
+        };
+        if let Some(client) = cached(&*self.cache.read().await) {
+            return Ok(client);
         }
         let mut cache = self.cache.write().await;
-        if let Some((_, _, client)) =
-            cache.provider[cache_slot]
-                .as_ref()
-                .filter(|(cached_timeout, cached_connect, _)| {
-                    *cached_timeout == timeout && *cached_connect == connect_timeout
-                })
-        {
-            return Ok(client.clone());
+        if let Some(client) = cached(&cache) {
+            return Ok(client);
         }
         let mut builder = cache
             .builder(&self.store)
@@ -147,15 +156,36 @@ impl NetworkClients {
             .http1_only()
             .timeout(timeout);
         if let Some(connect_timeout) = connect_timeout {
-            builder = builder.connect_timeout(connect_timeout);
+            builder = attempt::configure(builder, connect_timeout);
         }
         let client = builder.build()?;
+        cache.record_route(attempt);
         cache.provider[cache_slot] = Some((timeout, connect_timeout, client.clone()));
         Ok(client)
     }
 
     pub async fn invalidate(&self) {
         *self.cache.write().await = ClientCache::default();
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn trust_plugin_test_root(
+        &self,
+        timeout: Duration,
+        root: reqwest::Certificate,
+    ) {
+        let mut cache = self.cache.write().await;
+        let builder = cache
+            .builder(&self.store)
+            .await
+            .unwrap()
+            .http1_only()
+            .redirect(reqwest::redirect::Policy::none())
+            .add_root_certificate(root);
+        cache.plugin[1] = Some((
+            timeout,
+            attempt::configure(builder, timeout).build().unwrap(),
+        ));
     }
 
     pub(crate) async fn proxy_route(&self) -> Option<ProxyRoute> {
@@ -196,6 +226,12 @@ impl NetworkClients {
 }
 
 impl ClientCache {
+    fn record_route(&self, attempt: Option<&ConnectionAttempt>) {
+        if let Some(attempt) = attempt {
+            *attempt.route.lock() = self.proxy_fingerprint.map(ProxyRoute);
+        }
+    }
+
     fn apply_proxy(&mut self, fingerprint: u64) {
         if self.proxy_fingerprint == Some(fingerprint) {
             return;
@@ -323,6 +359,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn each_attempt_keeps_the_route_of_its_new_or_reused_client() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let clients = NetworkClients::new(store.clone());
+        let timeout = Duration::from_secs(5);
+        let mut attempts = Vec::new();
+        for port in [8001, 8002] {
+            store
+                .set_proxy_settings(crate::store::ProxySettingsInput {
+                    mode: ProxyMode::Custom,
+                    address: format!("http://127.0.0.1:{port}"),
+                    auth_enabled: false,
+                    username: String::new(),
+                    password: None,
+                })
+                .await
+                .unwrap();
+            clients.invalidate().await;
+            let route = clients.proxy_route().await.unwrap();
+            for _ in 0..2 {
+                let api = ConnectionAttempt::new(timeout);
+                let plugin = ConnectionAttempt::new(timeout);
+                let socket = ConnectionAttempt::new(timeout);
+                clients.provider_client(timeout, Some(&api)).await.unwrap();
+                clients.plugin_client(Some(&plugin)).await.unwrap();
+                clients
+                    .websocket_client(timeout, Some(&socket))
+                    .await
+                    .unwrap();
+                attempts.push((route, [api, plugin, socket]));
+            }
+        }
+        assert!(attempts[0].0 != attempts[2].0);
+        for (route, clients) in attempts {
+            assert!(clients.iter().all(|attempt| attempt.route() == Some(route)));
+        }
+    }
+
+    #[tokio::test]
     async fn alternating_group_and_direct_calls_keep_both_connection_pools() {
         use axum::{extract::ConnectInfo, routing::get, Router};
         let directory = tempfile::tempdir().unwrap();
@@ -367,12 +441,13 @@ mod tests {
         for plugin in [false, true] {
             let mut peers = Vec::new();
             for _ in 0..2 {
-                for timeout in [None, Some(Duration::from_secs(10))] {
+                let group = ConnectionAttempt::new(Duration::from_secs(10));
+                for attempt in [None, Some(&group)] {
                     let client = if plugin {
-                        clients.plugin_client(timeout).await.unwrap()
+                        clients.plugin_client(attempt).await.unwrap()
                     } else {
                         clients
-                            .provider_client(Duration::from_secs(30), timeout)
+                            .provider_client(Duration::from_secs(30), attempt)
                             .await
                             .unwrap()
                     };
@@ -401,15 +476,13 @@ mod tests {
         .await
         .unwrap();
         let network = NetworkClients::new(store);
+        let attempt = ConnectionAttempt::new(Duration::from_millis(50));
         for client in [
             network
-                .provider_client(Duration::from_secs(5), Some(Duration::from_millis(50)))
+                .provider_client(Duration::from_secs(5), Some(&attempt))
                 .await
                 .unwrap(),
-            network
-                .plugin_client(Some(Duration::from_millis(50)))
-                .await
-                .unwrap(),
+            network.plugin_client(Some(&attempt)).await.unwrap(),
         ] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();

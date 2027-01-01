@@ -32,7 +32,7 @@ async (page, { mode = "candidate" } = {}) => {
       check((await input.inputValue()) === "", "Blank incomplete control must start empty");
       await input.press("Minus");
     } else if (sample === "clear") {
-      await input.press("Control+a");
+      await input.press("ControlOrMeta+a");
       await input.press("Backspace");
     } else {
       await input.fill(sample);

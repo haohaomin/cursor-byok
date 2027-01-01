@@ -53,25 +53,20 @@ fn restore_shell_result(
     excerpt: bool,
 ) {
     use pb::shell_result::Result as R;
+    let background = crate::cursor::tools::codec::shell_in_background(result);
     let (out, err, combined) = match &mut result.result {
         Some(R::Success(r)) => {
-            // Direct replies and handoffs may supply only the ID and reason.
-            // A shell ID alone does not establish that the process is still running.
-            if result.is_background.is_none()
-                && r.shell_id.is_some()
-                && r.background_reason() != pb::ShellBackgroundReason::Unspecified
-            {
+            if background {
                 result.is_background = Some(true);
-            }
-            if result.is_background == Some(true)
-                && result
+                if result
                     .terminals_folder
                     .as_deref()
                     .and_then(nonblank)
                     .is_none()
-            {
-                result.terminals_folder =
-                    nonblank(&pending.context.terminals_folder).map(str::to_owned);
+                {
+                    result.terminals_folder =
+                        nonblank(&pending.context.terminals_folder).map(str::to_owned);
+                }
             }
             (&mut r.stdout, &mut r.stderr, &mut r.interleaved_output)
         }

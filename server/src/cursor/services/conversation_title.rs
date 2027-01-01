@@ -3,11 +3,11 @@ use axum::{
     body::{to_bytes, Body},
     extract::{Extension, State},
     http::{header, Request, Response},
+    middleware::Next,
 };
 use futures_util::StreamExt;
 use prost::Message;
 use std::time::Duration;
-use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -39,7 +39,6 @@ pub async fn name_tab(
     if !local_app::request_uses_local_cursor_token(request.headers()) {
         return proxy::forward(Extension(upstream), request).await;
     }
-    let deadline = title_deadline(&request);
     // Cursor includes images on the first message. The router already limits
     // both wire and decoded bytes. Only text reaches the title provider.
     let request: ai::NameTabRequest = decode(request, usize::MAX).await?;
@@ -51,7 +50,7 @@ pub async fn name_tab(
         .find(|text| !text.is_empty())
         .unwrap_or_default();
     proto(ai::NameTabResponse {
-        name: title(registry, source, deadline).await?,
+        name: title(registry, source).await?,
         ..Default::default()
     })
 }
@@ -65,14 +64,17 @@ pub async fn name_agent(
     if !local_app::request_uses_local_cursor_token(request.headers()) {
         return proxy::forward(Extension(upstream), request).await;
     }
-    let deadline = title_deadline(&request);
     let request: agent::NameAgentRequest = decode(request, usize::MAX).await?;
     proto(agent::NameAgentResponse {
-        name: title(registry, request.user_message.trim(), deadline).await?,
+        name: title(registry, request.user_message.trim()).await?,
     })
 }
 
-fn title_deadline(request: &Request<Body>) -> Instant {
+// Wrap both body buffers, model lookup and generation in one local RPC budget.
+pub(crate) async fn with_deadline(request: Request<Body>, next: Next) -> Result<Response<Body>> {
+    if !local_app::request_uses_local_cursor_token(request.headers()) {
+        return Ok(next.run(request).await);
+    }
     let timeout = request
         .headers()
         .get("connect-timeout-ms")
@@ -81,7 +83,9 @@ fn title_deadline(request: &Request<Body>) -> Instant {
         .map(Duration::from_millis)
         .unwrap_or(TIMEOUT)
         .min(TIMEOUT);
-    Instant::now() + timeout
+    tokio::time::timeout(timeout, next.run(request))
+        .await
+        .map_err(|_| Error::Provider("conversation title generation timed out".into()))
 }
 
 async fn title_request(registry: &TransportRegistry, source: &str) -> Result<ModelInvocation> {
@@ -131,50 +135,46 @@ async fn title_request(registry: &TransportRegistry, source: &str) -> Result<Mod
     })
 }
 
-async fn title(registry: TransportRegistry, source: &str, deadline: Instant) -> Result<String> {
+async fn title(registry: TransportRegistry, source: &str) -> Result<String> {
     let cancellation = CancellationToken::new();
     let _cancel_on_drop = cancellation.clone().drop_guard();
-    tokio::time::timeout_at(deadline, async {
-        let invocation = title_request(&registry, source).await?;
-        let provider = registry.conversations().dependencies().provider.clone();
-        let mut stream = provider.stream(invocation, cancellation);
-        let mut text = String::new();
-        while let Some(event) = stream.next().await {
-            match event? {
-                ModelEvent::TextDelta(delta) => {
-                    if text.len().saturating_add(delta.len()) > 8_192 {
-                        return Err(Error::Provider(
-                            "conversation title response is too large".into(),
-                        ));
-                    }
-                    text.push_str(&delta);
-                }
-                ModelEvent::ToolCallStart { .. }
-                | ModelEvent::ToolCallArgumentsDelta { .. }
-                | ModelEvent::ToolCallEnd { .. }
-                | ModelEvent::Done(FinishReason::ToolUse) => {
+    let invocation = title_request(&registry, source).await?;
+    let provider = registry.conversations().dependencies().provider.clone();
+    let mut stream = provider.stream(invocation, cancellation);
+    let mut text = String::new();
+    while let Some(event) = stream.next().await {
+        match event? {
+            ModelEvent::TextDelta(delta) => {
+                if text.len().saturating_add(delta.len()) > 8_192 {
                     return Err(Error::Provider(
-                        "conversation title generation must not invoke tools".into(),
-                    ))
+                        "conversation title response is too large".into(),
+                    ));
                 }
-                ModelEvent::Done(FinishReason::Stop | FinishReason::Length) => {
-                    let title = clean_title(&text);
-                    if title.is_empty() {
-                        return Err(Error::Provider(
-                            "generated conversation title is empty".into(),
-                        ));
-                    }
-                    return Ok(title);
-                }
-                _ => {}
+                text.push_str(&delta);
             }
+            ModelEvent::ToolCallStart { .. }
+            | ModelEvent::ToolCallArgumentsDelta { .. }
+            | ModelEvent::ToolCallEnd { .. }
+            | ModelEvent::Done(FinishReason::ToolUse) => {
+                return Err(Error::Provider(
+                    "conversation title generation must not invoke tools".into(),
+                ))
+            }
+            ModelEvent::Done(FinishReason::Stop | FinishReason::Length) => {
+                let title = clean_title(&text);
+                if title.is_empty() {
+                    return Err(Error::Provider(
+                        "generated conversation title is empty".into(),
+                    ));
+                }
+                return Ok(title);
+            }
+            _ => {}
         }
-        Err(Error::Provider(
-            "conversation title stream ended without completion".into(),
-        ))
-    })
-    .await
-    .map_err(|_| Error::Provider("conversation title generation timed out".into()))?
+    }
+    Err(Error::Provider(
+        "conversation title stream ended without completion".into(),
+    ))
 }
 
 fn clean_title(value: &str) -> String {
@@ -198,27 +198,42 @@ fn clean_title(value: &str) -> String {
 // A formatted label can occupy its own line. Strip the label before
 // deciding whether this line contains a title.
 fn title_line(line: &str) -> &str {
-    let line = line.trim_start_matches(['#', '>', ' ']);
+    let line = line.trim_start_matches(['>', ' ']);
+    // A Markdown heading has a separator. Keep issue numbers like #223.
+    let heading = line.trim_start_matches('#');
+    let line = if heading.is_empty() || heading.starts_with(char::is_whitespace) {
+        heading.trim_start()
+    } else {
+        line
+    };
     let mut emphasized = line.starts_with('*');
     let mut title = line.trim_start_matches('*').trim_start();
-    for prefix in ["title:", "title：", "标题:", "标题："] {
-        if title
-            .get(..prefix.len())
-            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
-        {
-            title = &title[prefix.len()..];
-            if emphasized && title.starts_with('*') {
-                // The emphasis ends at the label, as in **Title:** SQL SELECT *.
-                title = title.trim_start_matches('*');
+    if let Some((label, body)) = title.split_once([':', '：']) {
+        let label = label.trim_end();
+        let name = if emphasized {
+            label.trim_end_matches('*')
+        } else {
+            label
+        };
+        if name.eq_ignore_ascii_case("title") || name == "标题" {
+            title = body;
+            // Both **Title**: and **Title:** leave the body unformatted.
+            // A final star in SQL SELECT * belongs to the title.
+            if name != label {
+                emphasized = false;
+            } else if emphasized && body.starts_with('*') {
+                title = body.trim_start_matches('*');
                 emphasized = false;
             }
-            break;
         }
     }
     emphasized |= title.trim_start().starts_with('*');
-    title.trim_matches(|c: char| {
+    let trim = |c: char| {
         c.is_whitespace() || "\"'`“”‘’.,:;!?。．，：；！？".contains(c) || emphasized && c == '*'
-    })
+    };
+    title
+        .trim_start_matches(|c| c != '.' && trim(c))
+        .trim_end_matches(trim)
 }
 
 pub async fn update_metadata(
@@ -276,6 +291,14 @@ mod tests {
             "Fixing slow startup"
         );
         assert_eq!(clean_title("标题：\nTitle:\n```"), "");
+    }
+
+    #[test]
+    fn clean_title_preserves_leading_symbols_in_names_and_issue_numbers() {
+        assert_eq!(clean_title(".NET runtime upgrade."), ".NET runtime upgrade");
+        assert_eq!(clean_title("标题：.gitignore 清理。"), ".gitignore 清理");
+        assert_eq!(clean_title("#223 会话标题"), "#223 会话标题");
+        assert_eq!(clean_title("### #223 会话标题"), "#223 会话标题");
     }
 
     #[test]

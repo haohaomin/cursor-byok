@@ -248,14 +248,21 @@ async fn official_image_pair_survives_reversed_writes_and_preserves_the_provider
                     _ => panic!("unexpected call {}", args.tool_call_id),
                 };
                 assert_eq!(args.file_bytes, expected);
-                assert!(paths.insert(args.tool_call_id, args.path.clone()).is_none());
+                // The client resolves one workspace alias and omits the other saved path.
+                let (confirmed, expected_path) = if args.tool_call_id == "image" {
+                    let resolved = args.path.replace("/remote/my project/", "/remote/项目 A/");
+                    (resolved.clone(), resolved)
+                } else {
+                    (" \u{feff}\n".into(), args.path)
+                };
+                assert!(paths.insert(args.tool_call_id, expected_path).is_none());
                 Some(pb::agent_client_message::Message::ExecClientMessage(
                     pb::ExecClientMessage {
                         id: exec.id,
                         message: Some(pb::exec_client_message::Message::WriteResult(
                             pb::WriteResult {
                                 result: Some(pb::write_result::Result::Success(pb::WriteSuccess {
-                                    path: args.path,
+                                    path: confirmed,
                                     ..Default::default()
                                 })),
                             },
@@ -319,7 +326,10 @@ async fn official_image_pair_survives_reversed_writes_and_preserves_the_provider
         .unwrap();
     assert_eq!(approvals, 2);
     assert_eq!(paths.len(), 2);
-    assert_ne!(paths["image"], paths["wide"]);
+    assert_ne!(
+        crate::cursor::client_path::file_name(&paths["image"]),
+        crate::cursor::client_path::file_name(&paths["wide"])
+    );
     assert_eq!(ids.len(), 2);
     let mut originals = Vec::new();
     for id in ids {
@@ -338,7 +348,7 @@ async fn official_image_pair_survives_reversed_writes_and_preserves_the_provider
         let card = cards
             .iter()
             .find(|card| card.file_path == paths[id])
-            .unwrap();
+            .unwrap_or_else(|| panic!("missing image card for {}", paths[id]));
         let (image, _, _) = files::decode(&png_with_width(width), Some("image/png")).unwrap();
         assert_eq!(
             STANDARD.decode(&card.image_data).unwrap(),
@@ -369,6 +379,10 @@ async fn official_image_pair_survives_reversed_writes_and_preserves_the_provider
             panic!("file reference")
         };
         assert_eq!(image.path, paths.remove(&result.call_id).unwrap());
+        assert_eq!(
+            result.content,
+            format!("Generated image saved to {}", image.path)
+        );
         assert!(!result.content.contains("base64"));
     }
     let encoded = serde_json::to_string(&requests[1]).unwrap();

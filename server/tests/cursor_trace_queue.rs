@@ -227,6 +227,46 @@ async fn late_stream_events_cannot_reopen_or_overwrite_a_finished_trace() {
 }
 
 #[tokio::test]
+async fn first_accepted_run_owns_the_summary_even_after_detail_cleanup() {
+    let (_directory, store) = fixtures::temp_store().await;
+    store.set_detailed_logging(true).await.unwrap();
+    let id = "prewarm";
+    store
+        .start_cursor_trace_if_detailed(id, None, "local_byok", Some("warm"))
+        .await
+        .unwrap();
+    for (model, accepted, fast) in [
+        ("rejected", false, true),
+        ("first", true, false),
+        ("later", true, true),
+    ] {
+        let metadata = serde_json::json!({
+            "message_type": "run_request",
+            "accepted": accepted,
+            "model_id": model,
+            "conversation_id": "chat",
+            "fast": fast,
+            "reasoning_effort": if fast { "high" } else { "none" },
+        });
+        store
+            .append_cursor_trace_request(id, "bidi_request", "cursor_client", b"data", &metadata)
+            .await
+            .unwrap();
+        let trace = store.cursor_trace(id).await.unwrap().unwrap();
+        if !accepted {
+            assert_eq!(trace.fast, None);
+            assert_eq!(trace.model_id.as_deref(), Some("warm"));
+            continue;
+        }
+        assert_eq!(trace.model_id.as_deref(), Some("first"));
+        assert_eq!(trace.conversation_id.as_deref(), Some("chat"));
+        assert_eq!(trace.reasoning_effort.as_deref(), Some("none"));
+        assert_eq!(trace.fast, Some(false));
+        store.clear_statistics_storage().await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn trace_counts_only_committed_data_across_detail_cleanup() {
     let (_directory, store) = fixtures::temp_store().await;
     store.set_detailed_logging(true).await.unwrap();

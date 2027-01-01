@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { Modal } from "./Modal";
 
-export function ConfirmDialog({ id, open, title, children, busy, wide, returnFocus, confirmHref, cancelLabel = t("取消"), confirmLabel = t("确认"), onCancel, onConfirm }: {
+export function ConfirmDialog({ id, open, title, children, busy, wide, confirmDisabled, returnFocus, confirmHref, cancelLabel = t("取消"), confirmLabel = t("确认"), onCancel, onConfirm }: {
   id?: string;
   open: boolean;
   title: string;
@@ -11,6 +11,7 @@ export function ConfirmDialog({ id, open, title, children, busy, wide, returnFoc
   returnFocus?: () => HTMLElement | null;
   cancelLabel?: string;
   confirmLabel?: string;
+  confirmDisabled?: boolean;
   confirmHref?: `https://${string}`;
   onCancel: () => void;
   onConfirm: () => void;
@@ -28,6 +29,7 @@ export function ConfirmDialog({ id, open, title, children, busy, wide, returnFoc
     returnFocus={returnFocus}
     closeLabel={cancelLabel}
     submitLabel={confirmLabel}
+    submitDisabled={confirmDisabled}
     submitHref={confirmHref}
     onClose={onCancel}
     onSubmit={onConfirm}

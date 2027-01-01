@@ -82,6 +82,15 @@ Deno.test("bare pending responses and explicit polling states remain usable", as
   for (
     const [status, body, expected] of [
       [403, {}, "pending"],
+      [403, {
+        error: { code: "deviceauth_authorization_pending", message: "Waiting for confirmation" },
+      }, "pending"],
+      [403, {
+        error: {
+          code: "unexpected_deviceauth_authorization_pending",
+          message: "Waiting for confirmation",
+        },
+      }, "failed"],
       [404, {}, "pending"],
       [400, { error: "authorization_pending" }, "pending"],
       [403, { error: { message: "device authorization is pending" } }, "pending"],

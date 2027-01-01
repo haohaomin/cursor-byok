@@ -244,10 +244,10 @@ impl Job {
                 ..Default::default()
             }))
             .await?;
-        match response {
+        let path = match response {
             pb::exec_client_message::Message::WriteResult(pb::WriteResult {
-                result: Some(pb::write_result::Result::Success(_)),
-            }) => {}
+                result: Some(pb::write_result::Result::Success(saved)),
+            }) => super::text::nonblank_or(&saved.path, &path).to_owned(),
             pb::exec_client_message::Message::WriteResult(pb::WriteResult {
                 result: Some(pb::write_result::Result::NoSpace(_)),
             }) => {
@@ -274,7 +274,7 @@ impl Job {
                     "Cursor did not confirm saving the generated image".into(),
                 ))
             }
-        }
+        };
         Ok(ToolImage {
             original,
             data: preview,

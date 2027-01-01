@@ -85,6 +85,49 @@ function assertStopped(result: Awaited<ReturnType<typeof run>>) {
   assert(terminal?.type === "done" && terminal.reason === "stop");
 }
 
+Deno.test("Chat rejects malformed tool identity after a complete delta", async () => {
+  const chat = protocols[0];
+  const delta = (tool: unknown) =>
+    frame(JSON.stringify({ choices: [{ delta: { tool_calls: [tool] } }] }));
+  const first = { index: 0, id: "first", function: { name: "Read", arguments: "{}" } };
+  for (
+    const change of [
+      { id: { value: "private-id" } },
+      { function: { name: ["private-id"] } },
+      { function: 42 },
+    ]
+  ) {
+    const { error, events } = await run(chat, [
+      ...delta(first),
+      ...delta({ index: 0, ...change }),
+      ...chat.terminal.flatMap(frame),
+    ]);
+    assert(error instanceof Error && error.message.includes("tool"));
+    assert(!error.message.includes("private-id"));
+    assert(!events.some((event) => event.type === "done"));
+  }
+});
+
+Deno.test("Chat rejects malformed arguments instead of issuing an empty or stale call", async () => {
+  const chat = protocols[0];
+  const call = (args: unknown) => {
+    const tool = { index: 0, id: "call", function: { name: "Write", arguments: args } };
+    return frame(JSON.stringify({ choices: [{ delta: { tool_calls: [tool] } }] }));
+  };
+  for (const args of [{ contents: "private-replacement" }, [], null, 42]) {
+    for (const prior of [[], call(JSON.stringify({ path: "test", contents: "stale" }))]) {
+      const { error, events } = await run(chat, [
+        ...prior,
+        ...call(args),
+        ...chat.terminal.flatMap(frame),
+      ]);
+      assert(error instanceof Error && error.message.includes("arguments"));
+      assert(!error.message.includes("private-replacement"));
+      assert(!events.some((event) => event.type === "done"));
+    }
+  }
+});
+
 Deno.test("Chat preserves explicit empty reasoning without opening a thinking block", async () => {
   const cases = [
     { deltas: [{ reasoning_content: "" }], expected: "" },

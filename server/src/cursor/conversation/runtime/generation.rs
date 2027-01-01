@@ -27,6 +27,19 @@ pub(super) struct ReservedRun {
     handle: RunHandle,
 }
 
+fn is_idless_child(request: &pb::AgentRunRequest) -> bool {
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        request.action.as_ref().and_then(|a| a.action.as_ref())
+    else {
+        return false;
+    };
+    request.subagent_type_name.is_some()
+        && action
+            .user_message
+            .as_ref()
+            .is_some_and(|m| m.message_id.is_empty())
+}
+
 fn pending_user(
     request: &mut pb::AgentRunRequest,
 ) -> Option<(&mut pb::UserMessage, &mut [pb::UserMessage])> {
@@ -229,12 +242,30 @@ pub(super) fn spawn_run_request(
                         activate(Activation::Prepare { compacting }).await;
                     }
                     let preflight = async {
+                        // The parent's tool call distinguishes an intentional
+                        // repeat from a retry of the same idless child. Let
+                        // the first RunSSE contribute it before hashing input.
+                        if generation.start == GenerationStart::Request
+                            && is_idless_child(&request)
+                            && handle.parent().is_none_or(|p| p.tool_call_id.is_none())
+                            && !handle.wait_for_first_stream().await
+                        {
+                            return Err(crate::Error::Cancelled);
+                        }
                         if let Some(id) = previous_final {
                             request.conversation_state = Some(crate::cursor::checkpoint::resume_final(
                                 &dependencies.store, &blob_sync, supplied, id,
                             ).await?);
                         }
-                        compile::preflight(&mut request, &blob_sync, &context_sync, &dependencies.store).await
+                        let parent_call = if generation.start == GenerationStart::Request {
+                            blob_sync.parent_tool_call_id()
+                        } else {
+                            None
+                        };
+                        compile::preflight(
+                            &mut request, &blob_sync, &context_sync, &dependencies.store,
+                            parent_call.as_deref(),
+                        ).await
                     };
                     inputs = Some(tokio::select! {
                         biased;
@@ -385,7 +416,7 @@ pub(super) fn spawn_run_request(
                     _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
                     prepared = compile::prepare(
                         handle.request_id(),
-                        &request,
+                        &mut request,
                         inputs.expect("client Run passed preflight"),
                         compile::PrepareDependencies {
                             inherit_user,
@@ -455,7 +486,7 @@ pub(super) fn spawn_run_request(
             if let Some(pb::conversation_action::Action::UserMessageAction(action)) =
                 kickoff.filter(|_| context.kickoff_replay.is_some())
             {
-                if let Some(input) = super::super::inputs::idless_child_input(action, blob_sync.replay_ids()) {
+                if let Some(input) = super::super::inputs::idless_child_input(action, blob_sync.replay_ids(), context.mode) {
                     generation.inputs.remember_child_input(generation.tasks.owner, input);
                 }
             }
@@ -694,6 +725,7 @@ pub(super) fn spawn_run_request(
                     tools: generation.tools.clone(),
                     results,
                     runtime_actions,
+                    forwarding_input: generation.forwarding_input.clone(),
                     compiler: dependencies.compiler.clone(),
                     blob_sync,
                     context_sync,

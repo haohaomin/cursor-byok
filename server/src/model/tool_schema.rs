@@ -1,41 +1,170 @@
-//! Normalize function schemas when compiling a tool for another protocol.
-use serde_json::{Map, Value};
+//! Inspect tool argument types and normalize schemas for other protocols.
+mod arguments;
 
-fn requires_object(schema: &Map<String, Value>) -> bool {
-    let object = |branch: &Value| branch.get("type").is_some_and(|kind| kind == "object");
-    // A choice must require an object in every branch. In a conjunction one
-    // explicit object suffices alongside constraints that omit the type.
-    let union = ["anyOf", "oneOf"].into_iter().any(|key| {
-        schema
-            .get(key)
-            .and_then(Value::as_array)
-            .is_some_and(|branches| !branches.is_empty() && branches.iter().all(object))
-    });
-    union
-        || schema
-            .get("allOf")
-            .and_then(Value::as_array)
-            .is_some_and(|branches| {
-                branches.iter().any(object)
-                    && branches.iter().all(|branch| {
-                        branch.is_object() && (branch.get("type").is_none() || object(branch))
-                    })
+pub(crate) use arguments::missing_tool_arguments;
+use percent_encoding::percent_decode_str;
+use serde_json::Value;
+
+const MAX_DEPTH: usize = 128;
+
+// Fragment pointers only. Tool declarations never trigger external I/O.
+fn local_target<'a>(root: &'a Value, reference: &str) -> Option<&'a Value> {
+    let path = percent_decode_str(reference.strip_prefix('#')?)
+        .decode_utf8()
+        .ok()?;
+    root.pointer(&path)
+}
+
+fn empty_properties(value: &Value) -> bool {
+    value.as_object().is_some_and(serde_json::Map::is_empty)
+}
+
+fn empty_required(value: &Value) -> bool {
+    value.is_null() || value.as_array().is_some_and(Vec::is_empty)
+}
+
+fn empty_fields(schema: &Value) -> bool {
+    schema.get("properties").is_none_or(empty_properties)
+        && schema.get("required").is_none_or(empty_required)
+}
+
+// This rule applies to individual property values, which need not be objects.
+fn unrestricted_value(schema: &Value) -> bool {
+    schema.as_bool() == Some(true) || schema.as_object().is_some_and(|s| s.is_empty())
+}
+
+// These schemas accept every possible argument object. Treat any other
+// keyword as a possible restriction, including a reference we cannot resolve.
+fn accepts_every_object(schema: &Value) -> bool {
+    schema.as_bool() == Some(true)
+        || schema.as_object().is_some_and(|object| {
+            empty_fields(schema)
+                && object.iter().all(|(key, value)| match key.as_str() {
+                    "type" => {
+                        value == "object"
+                            || value
+                                .as_array()
+                                .is_some_and(|types| types.iter().any(|kind| kind == "object"))
+                    }
+                    "properties" | "required" => true,
+                    "additionalProperties" | "unevaluatedProperties" => unrestricted_value(value),
+                    "minProperties" => value.as_f64() == Some(0.0),
+                    // Definitions constrain the input only when referenced.
+                    "$defs" | "definitions" => value.is_object(),
+                    // Annotations and comments impose no constraints. Keep
+                    // them in the schema, including object examples verbatim.
+                    "title" | "description" | "default" | "examples" | "deprecated"
+                    | "readOnly" | "writeOnly" | "$comment" => true,
+                    _ => false,
+                })
+        })
+}
+
+fn only<'a>(mut branches: impl Iterator<Item = &'a Value>) -> Option<&'a Value> {
+    let first = branches.next()?;
+    branches.next().is_none().then_some(first)
+}
+
+#[derive(Default)]
+struct ArgumentFields<'a> {
+    properties: Option<&'a Value>,
+    required: Option<&'a Value>,
+}
+
+// Some clients retain only top-level fields. Each list must have a unique
+// source, but allOf may declare the property types and required names apart.
+fn wrapped_fields(root: &Value) -> Option<ArgumentFields<'_>> {
+    if !empty_fields(root) {
+        return None;
+    }
+    let mut fields = ArgumentFields::default();
+    let mut pending = vec![root];
+    // Bound the entire traversal, including cycles and shared definitions.
+    let mut remaining = MAX_DEPTH;
+    while let Some(schema) = pending.pop() {
+        remaining = remaining.checked_sub(1)?;
+        if !std::ptr::eq(root, schema) && schema.get("$id").is_some() {
+            return None;
+        }
+        if !empty_fields(schema) {
+            if let Some(properties) = schema.get("properties").filter(|v| !empty_properties(v)) {
+                if fields.properties.replace(properties).is_some() {
+                    return None;
+                }
+            }
+            if let Some(required) = schema.get("required") {
+                if fields.required.is_none_or(empty_required) {
+                    fields.required = Some(required);
+                } else if !empty_required(required) {
+                    return None;
+                }
+            }
+            continue;
+        }
+        // Adding properties can change which keys a restrictive rule covers.
+        if ["additionalProperties", "unevaluatedProperties"]
+            .iter()
+            .any(|key| {
+                schema
+                    .get(*key)
+                    .is_some_and(|rule| !unrestricted_value(rule))
             })
+        {
+            return None;
+        }
+        let choice = schema.get("anyOf").xor(schema.get("oneOf"));
+        match (schema.get("$ref"), schema.get("allOf"), choice) {
+            (Some(reference), None, _) => pending.push(local_target(root, reference.as_str()?)?),
+            (None, Some(branches), _) => {
+                for branch in branches
+                    .as_array()?
+                    .iter()
+                    .filter(|s| !accepts_every_object(s))
+                {
+                    if pending.len() == remaining {
+                        return None;
+                    }
+                    pending.push(branch);
+                }
+            }
+            (None, None, Some(branches)) => {
+                pending.push(only(arguments::object_alternatives(
+                    root,
+                    branches.as_array()?,
+                ))?);
+            }
+            _ => return None,
+        }
+    }
+    Some(fields)
 }
 
 pub(crate) fn normalize_tool_parameters(mut parameters: Value) -> Value {
-    let Some(schema) = parameters.as_object_mut() else {
+    let Some(schema) = parameters.as_object() else {
         return parameters;
     };
-    if !schema.contains_key("type") && (schema.is_empty() || requires_object(schema)) {
-        schema.insert("type".into(), Value::String("object".into()));
+    let needs_object_type = match schema.get("type") {
+        None => schema.is_empty() || arguments::requires_object(&parameters),
+        Some(Value::Array(types)) => matches!(types.as_slice(), [kind] if kind == "object"),
+        _ => false,
+    };
+    if needs_object_type {
+        parameters["type"] = "object".into();
     }
-    if schema.get("type").and_then(Value::as_str) == Some("object") {
+    if parameters["type"] == "object" {
+        if let Some(fields) = wrapped_fields(&parameters) {
+            let properties = fields.properties.cloned();
+            if let Some(required) = fields.required {
+                parameters["required"] = required.clone();
+            }
+            if let Some(properties) = properties {
+                parameters["properties"] = properties;
+            }
+        }
         // Some function validators require an explicit properties record.
-        // An empty one adds no constraints to the object.
-        schema
-            .entry("properties")
-            .or_insert_with(|| Value::Object(Default::default()));
+        if parameters.get("properties").is_none() {
+            parameters["properties"] = Value::Object(Default::default());
+        }
     }
     normalize_schema_constraints(&mut parameters);
     parameters

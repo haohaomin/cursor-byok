@@ -123,6 +123,31 @@ enum ResponseToolArguments<'a> {
     Snapshot(&'a str),
 }
 
+// LM Studio compacts JSON at arguments.done. Keep the original deltas and
+// compare tokens, not parsed maps that can collapse duplicate keys or numbers.
+fn same_argument_tokens(streamed: &str, snapshot: &str) -> bool {
+    fn tokens(json: &str) -> impl Iterator<Item = u8> + '_ {
+        let mut quoted = false;
+        let mut escaped = false;
+        json.bytes().filter(move |&byte| {
+            if escaped {
+                escaped = false;
+            } else if byte == b'"' {
+                quoted = !quoted;
+            } else if quoted {
+                escaped = byte == b'\\';
+            } else if matches!(byte, b' ' | b'\n' | b'\r' | b'\t') {
+                return false;
+            }
+            true
+        })
+    }
+    // Do not join invalid tokens such as "1 2" into a valid number.
+    [streamed, snapshot].iter().all(|s| {
+        s.trim_start().starts_with('{') && serde_json::from_str::<serde::de::IgnoredAny>(s).is_ok()
+    }) && tokens(streamed).eq(tokens(snapshot))
+}
+
 pub struct OpenAiResponsesProvider {
     client: reqwest::Client,
     config: ProviderConfig,
@@ -216,8 +241,9 @@ impl Provider for OpenAiResponsesProvider {
                 };
                 let Some(event) = event else { break };
                 let event = event?;
-                if event.data == "[DONE]" { break; }
-                let value: Value = serde_json::from_str(&event.data)?;
+                let Some(data) = super::openai_event_data(&event) else { continue };
+                if data == "[DONE]" { break; }
+                let value: Value = serde_json::from_str(data)?;
                 if let Some(error) = provider_event_error("OpenAI Responses", &value, sent_tools) {
                     if !terminal {
                         if let Some(usage) = response_event_usage(&value) {
@@ -280,7 +306,7 @@ impl Provider for OpenAiResponsesProvider {
                         if item.get("type").and_then(Value::as_str) == Some("function_call") {
                             let index = required_u64(&value, "output_index")? as usize;
                             // Some endpoints include a prefix or all arguments with the first item.
-                            let args = item.get("arguments").and_then(Value::as_str).filter(|s| !s.is_empty())
+                            let args = super::openai_tool_arguments(item.get("arguments"))?.filter(|s| !s.is_empty())
                                 .map_or(ResponseToolArguments::None, ResponseToolArguments::Snapshot);
                             for event in update_response_tool(index, item, args, false, &mut tools)? { yield event; }
                         }
@@ -313,9 +339,9 @@ impl Provider for OpenAiResponsesProvider {
                     }
                     "response.function_call_arguments.delta" => {
                         let index = required_u64(&value, "output_index")? as usize;
-                        if let Some(delta) = value.get("delta").and_then(Value::as_str) {
-                            for event in update_response_tool(index, &value, ResponseToolArguments::Delta(delta), false, &mut tools)? { yield event; }
-                        }
+                        let delta = value.get("delta").and_then(Value::as_str)
+                            .ok_or_else(|| Error::Provider("OpenAI Responses tool arguments delta must be a string".into()))?;
+                        for event in update_response_tool(index, &value, ResponseToolArguments::Delta(delta), false, &mut tools)? { yield event; }
                     }
                     "response.function_call_arguments.done" => {
                         let index = required_u64(&value, "output_index")? as usize;
@@ -498,7 +524,7 @@ fn finish_response_tool(
     item: &Value,
     tools: &mut ResponseTools,
 ) -> Result<Vec<ModelEvent>> {
-    let snapshot = item.get("arguments").and_then(Value::as_str);
+    let snapshot = super::openai_tool_arguments(item.get("arguments"))?;
     let arguments = snapshot.map_or(ResponseToolArguments::None, ResponseToolArguments::Snapshot);
     update_response_tool(index, item, arguments, true, tools)
 }
@@ -521,10 +547,8 @@ fn update_response_tool(
     } else {
         (&Value::Null, source.get("item_id"))
     };
-    if let Some(id) = item_id
-        .and_then(Value::as_str)
-        .filter(|_| tool.item_id.is_none())
-    {
+    let item_id = super::openai_tool_identity("item_id", item_id)?;
+    if let Some(id) = item_id.filter(|_| tool.item_id.is_none()) {
         if tools.non_tool_ids.contains(id) {
             return Err(changed_item_type());
         }
@@ -536,10 +560,18 @@ fn update_response_tool(
     }
     for (key, incoming, slot) in [
         ("item_id", item_id, &mut tool.item_id),
-        ("call_id", item.get("call_id"), &mut tool.call_id),
-        ("name", item.get("name"), &mut tool.name),
+        (
+            "call_id",
+            super::openai_tool_identity("call_id", item.get("call_id"))?,
+            &mut tool.call_id,
+        ),
+        (
+            "name",
+            super::openai_tool_identity("name", item.get("name"))?,
+            &mut tool.name,
+        ),
     ] {
-        if let Some(value) = incoming.and_then(Value::as_str) {
+        if let Some(value) = incoming {
             if value.trim().is_empty() || slot.as_deref().is_some_and(|old| old != value) {
                 return Err(Error::Provider(format!(
                     "OpenAI Responses invalid or conflicting tool {key}"
@@ -562,6 +594,8 @@ fn update_response_tool(
         {
             tool.arguments.push_str(&snapshot[tool.arguments.len()..]);
         }
+        ResponseToolArguments::Snapshot(snapshot)
+            if same_argument_tokens(&tool.arguments, snapshot) => {}
         ResponseToolArguments::Snapshot(_) => {
             return Err(Error::Provider(
                 "OpenAI Responses final tool arguments do not match streamed arguments".into(),

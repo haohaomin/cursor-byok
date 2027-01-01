@@ -19,6 +19,8 @@ pub enum TransportFinish {
 
 #[derive(Debug)]
 pub enum TransportCommand {
+    /// RunSSE supplied the remaining parent ID. No more uploads may follow.
+    ParentReady,
     Append {
         seqno: i64,
         message: Box<pb::AgentClientMessage>,

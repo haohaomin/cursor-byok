@@ -51,6 +51,9 @@ async page => {
   const observed = [];
   for (const entry of cases) {
     await add.press('Enter');
+    // Let the dialog place its initial focus before a synchronous fixture
+    // response can disable the discovery button on the same frame.
+    await dialog.locator(':focus').waitFor();
     if (entry.anthropic) {
       await dialog.getByRole('button', { name: '模型类型', exact: true }).press('Enter');
       await page.getByRole('option', { name: 'Anthropic', exact: true }).click();

@@ -508,14 +508,17 @@ mod tests {
     fn installed_provider_and_quota_modules_refresh_from_previous_bundle_versions() {
         let root = tempfile::tempdir().unwrap();
         let previous = [
-            ("antigravity-auth", "0.1.17", "models.ts"),
-            ("antigravity-auth", "0.1.17", "provider.ts"),
-            ("antigravity-auth", "0.1.17", "quota.ts"),
-            ("antigravity-auth", "0.1.17", "tool_schema.ts"),
+            ("antigravity-auth", "0.1.18", "models.ts"),
+            ("antigravity-auth", "0.1.18", "provider.ts"),
+            ("antigravity-auth", "0.1.18", "quota.ts"),
+            ("antigravity-auth", "0.1.18", "tool_schema.ts"),
+            ("antigravity-auth", "0.1.18", "resources.ts"),
+            ("antigravity-auth", "0.1.18", "quota_retry.ts"),
             ("codebuddy-cn-auth", "0.1.1", "resources.ts"),
             ("codex-auth", "0.1.15", "resources.ts"),
             ("codex-auth", "0.1.15", "provider.ts"),
-            ("copilot-auth", "0.1.0", "resources.ts"),
+            ("copilot-auth", "0.1.1", "resources.ts"),
+            ("copilot-auth", "0.1.1", "provider.ts"),
             ("grok-auth", "0.1.9", "resources.ts"),
         ];
         for (plugin, version, module) in previous {

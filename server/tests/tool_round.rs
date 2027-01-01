@@ -140,13 +140,13 @@ fn exec_context() -> ExecContext {
         workspace_paths: Vec::new(),
         admin_command_denylist: Vec::new(),
         allow_subagents: true,
-        mcp_routes: std::collections::HashMap::new(),
+        mcp_routes: Default::default(),
     }
 }
 
 fn mcp_context(server: &str, provider: &str, tool: &str) -> ExecContext {
     let mut context = exec_context();
-    context.mcp_routes.insert(
+    std::sync::Arc::make_mut(&mut context.mcp_routes).insert(
         (server.into(), tool.into()),
         cursor_server::cursor::tools::runtime::McpRoute {
             name: format!("{server}-{tool}"),

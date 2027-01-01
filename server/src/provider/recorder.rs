@@ -39,6 +39,7 @@ pub(crate) fn recorded_headers(
 #[derive(Clone)]
 pub struct CallRecorder {
     inner: Arc<Inner>,
+    pub(crate) connection: Option<Arc<crate::network::ConnectionAttempt>>,
 }
 
 pub(crate) struct CancelOnDrop {
@@ -121,6 +122,7 @@ impl CallRecorder {
         call.detailed = store.detailed_logging().await?;
         store.start_llm_call(&call).await?;
         Ok(Self {
+            connection: None,
             inner: Arc::new(Inner {
                 store,
                 base_call: call.clone(),
@@ -157,6 +159,9 @@ impl CallRecorder {
     }
 
     async fn restart_for_retry(&self, message: &str, kind: &str) -> Result<()> {
+        if let Some(connection) = &self.connection {
+            connection.set_phase(crate::network::ConnectionPhase::Waiting);
+        }
         self.failed(&crate::Error::Provider(message.into())).await?;
         let mut call = self.inner.base_call.clone();
         let retry = self.inner.next_retry.fetch_add(1, Ordering::Relaxed) + 1;
@@ -185,7 +190,28 @@ impl CallRecorder {
         Ok(())
     }
 
-    pub async fn response_headers(&self, status: u16) -> Result<()> {
+    pub(crate) async fn send<F: std::future::Future>(
+        recorder: Option<&Self>,
+        send: F,
+    ) -> F::Output {
+        match recorder.and_then(|r| r.connection.as_ref()) {
+            Some(connection) => connection.send(send).await,
+            None => send.await,
+        }
+    }
+
+    pub async fn response_headers(&self, status: u16, retry_after: Option<u64>) -> Result<()> {
+        if let Some(connection) = &self.connection {
+            use crate::network::ConnectionPhase;
+            connection.set_phase(if status >= 300 {
+                ConnectionPhase::Rejected {
+                    status,
+                    retry_after,
+                }
+            } else {
+                ConnectionPhase::Waiting
+            });
+        }
         let attempt = self.inner.attempt.lock().await;
         self.inner
             .store

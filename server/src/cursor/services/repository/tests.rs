@@ -827,6 +827,59 @@ fn merkle_unknown_hashes_never_match_directories() {
 }
 
 #[tokio::test]
+async fn cached_raw_line_ranges_are_reindexed_without_changing_uploaded_sources() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let counter = Arc::new(CountingEmbedder(AtomicUsize::new(0)));
+    let engine = Arc::new(SearchEngine::with_embedder(
+        SembleConfig::new(temp.path()),
+        counter.clone(),
+    ));
+    let current = handshake(&store, &engine, "original").await;
+    let content = "pub fn invoice() {\r    let x = 42;\r}";
+    let _: StatusResponse = call(
+        &store,
+        "FastUpdateFileV2",
+        &upload(&current.codebase_id, content),
+        &engine,
+    )
+    .await;
+    let id = repository_id(Some(&repo())).unwrap();
+    let before = store.repository_snapshot(&id).await.unwrap();
+    let raw = engine
+        .prepare_snapshot(
+            &[semble_core::source::SnapshotFile {
+                relative_path: before.files[0].source_path.clone(),
+                bytes: content.as_bytes().to_vec(),
+            }],
+            None,
+        )
+        .unwrap();
+    assert!(store
+        .repository_save_index(
+            &id,
+            before.revision,
+            &before.sync_id,
+            &serde_json::to_string(&raw).unwrap(),
+        )
+        .await
+        .unwrap());
+
+    let result: SearchResponse = call(&store, "SearchRepositoryV2", &query(), &engine).await;
+    let block = result.code_results[0].code_block.as_ref().unwrap();
+    assert_eq!(block.contents, content.replace('\r', "\n"));
+    assert_eq!(block.range.as_ref().unwrap().end.as_ref().unwrap().line, 3);
+    let after = store.repository_snapshot(&id).await.unwrap();
+    assert_eq!(after.sync_id, before.sync_id);
+    assert_eq!(after.revision, before.revision);
+    assert_eq!(after.files[0].content, content);
+    assert_eq!(after.files[0].hash, before.files[0].hash);
+    let encoded = counter.0.load(Ordering::SeqCst);
+    ensure_index(&store, &id, Some(engine)).await.unwrap();
+    assert_eq!(counter.0.load(Ordering::SeqCst), encoded);
+}
+
+#[tokio::test]
 async fn search_ranges_include_the_last_line_with_utf16_columns() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::connect("sqlite::memory:").await.unwrap();
@@ -839,6 +892,8 @@ async fn search_ranges_include_the_last_line_with_utf16_columns() {
         "pub fn invoice() { /* 发票😀 */ }",
         "// 发票😀\npub fn invoice() {\n    42;\n} // 末行😀",
         "// 发票😀\r\npub fn invoice() {\r\n    42;\r\n} // 末行😀\r\n",
+        "// 发票😀\rpub fn invoice() {\r    42;\r} // 末行😀\r",
+        "// 发票😀\rpub fn invoice() {\n    42;\r\n} // 末行😀",
     ] {
         let _: StatusResponse = call(
             &store,
@@ -854,7 +909,8 @@ async fn search_ranges_include_the_last_line_with_utf16_columns() {
             let range = block.range.unwrap();
             let start = range.start.unwrap();
             let end = range.end.unwrap();
-            let lines = contents.lines().collect::<Vec<_>>();
+            let editor = contents.replace("\r\n", "\n").replace('\r', "\n");
+            let lines = editor.lines().collect::<Vec<_>>();
             let last_line = lines[end.line as usize - 1];
             assert_eq!(start.column, 1);
             assert_eq!(end.column as usize, last_line.encode_utf16().count() + 1);

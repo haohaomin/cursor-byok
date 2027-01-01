@@ -38,6 +38,36 @@ pub(super) async fn host() -> (tempfile::TempDir, HostContext) {
 }
 
 #[tokio::test]
+async fn stream_returns_ready_lines_before_reporting_the_terminal_error() {
+    let (_directory, host) = host().await;
+    let (sender, receiver) = mpsc::channel(4);
+    let stream = json!({"streamId":"interrupted"});
+    host.streams
+        .lock()
+        .await
+        .insert("interrupted".into(), StreamLines::new(receiver));
+    for line in ["data: first", "", "data: incomplete"] {
+        sender.send(Ok(line.into())).await.unwrap();
+    }
+    sender
+        .send(Err(Error::Provider("lost stream".into())))
+        .await
+        .unwrap();
+    drop(sender);
+
+    let first = host.stream_read(stream.clone()).await.unwrap();
+    assert_eq!(
+        first,
+        json!({"done": false, "lines": ["data: first", "", "data: incomplete"]})
+    );
+    assert!(matches!(
+        host.stream_read(stream).await,
+        Err(Error::Provider(message)) if message == "lost stream"
+    ));
+    assert!(host.streams.lock().await.is_empty());
+}
+
+#[tokio::test]
 async fn requests_reuse_connections_but_keep_credentials_per_request() {
     let (_directory, host) = host().await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -118,7 +148,6 @@ async fn invocation_cancellation_aborts_a_pending_host_network_request() {
         Arc::new(InvocationState {
             run: None,
             scope: "test".into(),
-            connect_timeout: None,
             cancellation: cancellation.clone(),
             recorder: None,
             recorder_claimed: AtomicBool::new(false),

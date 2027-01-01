@@ -7,6 +7,10 @@ mod custom_roles;
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "subagent_admission/multitask.rs"]
+mod multitask;
+#[path = "subagent_admission/notes.rs"]
+mod notes;
 
 use axum::{
     body::{to_bytes, Body},
@@ -20,7 +24,7 @@ use cursor_server::{
             connect,
             proto::{agent::v1 as pb, aiserver::v1 as ai},
         },
-        TransportCommand, TransportRegistry,
+        TransportCommand, TransportHandle, TransportRegistry,
     },
     network::NetworkClients,
     provider::{FinishReason, ModelEvent},
@@ -119,7 +123,17 @@ async fn collect_blobs(
     headers: &[(&str, &str)],
     message: pb::AgentClientMessage,
 ) -> (pb::ConversationStateStructure, Vec<Vec<u8>>) {
-    let mut sent = Vec::new();
+    queue_reply(provider, request_id);
+    let handle = registry.get_or_create(request_id).await.unwrap();
+    let output = handle.subscribe();
+    let response = append(registry, request_id, headers, message).await;
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    collect_output(registry, &handle, output, &[]).await
+}
+
+fn queue_reply(provider: &fake_provider::FakeProvider, request_id: &str) {
     provider.push(vec![
         ModelEvent::Start {
             model_call_id: request_id.into(),
@@ -129,12 +143,20 @@ async fn collect_blobs(
         ModelEvent::TextEnd,
         ModelEvent::Done(FinishReason::Stop),
     ]);
-    let handle = registry.get_or_create(request_id).await.unwrap();
-    let mut output = handle.subscribe();
-    let response = append(registry, request_id, headers, message).await;
-    let status = response.status();
-    let body = to_bytes(response.into_body(), 4096).await.unwrap();
-    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+}
+
+enum BlobReply {
+    Found(&'static [u8]),
+    Missing(&'static [u8]),
+}
+
+async fn collect_output(
+    registry: &TransportRegistry,
+    handle: &TransportHandle,
+    mut output: tokio::sync::mpsc::UnboundedReceiver<bytes::Bytes>,
+    mut expected_gets: &[BlobReply],
+) -> (pb::ConversationStateStructure, Vec<Vec<u8>>) {
+    let mut sent = Vec::new();
     let mut state = None;
     let mut seqno = 1;
     loop {
@@ -153,11 +175,29 @@ async fn collect_blobs(
                 state = Some(checkpoint)
             }
             Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
-                let Some(pb::kv_server_message::Message::SetBlobArgs(set)) = kv.message else {
-                    panic!("unexpected KV request")
+                use pb::{
+                    kv_client_message::Message as Reply, kv_server_message::Message as Request,
                 };
-                assert_eq!(set.blob_id, BlobId::digest(&set.blob_data).as_bytes());
-                sent.push(set.blob_id);
+                let reply = match kv.message.unwrap() {
+                    Request::SetBlobArgs(set) => {
+                        assert_eq!(set.blob_id, BlobId::digest(&set.blob_data).as_bytes());
+                        sent.push(set.blob_id);
+                        Reply::SetBlobResult(pb::SetBlobResult { error: None })
+                    }
+                    Request::GetBlobArgs(get) => {
+                        let (next, rest) = expected_gets.split_first().expect("unexpected KV GET");
+                        expected_gets = rest;
+                        let (data, blob_data) = match next {
+                            BlobReply::Found(data) => (data, Some(data.to_vec())),
+                            BlobReply::Missing(data) => (data, None),
+                        };
+                        assert_eq!(get.blob_id, BlobId::digest(data).as_bytes());
+                        Reply::GetBlobResult(pb::GetBlobResult {
+                            blob_data,
+                            error: None,
+                        })
+                    }
+                };
                 handle
                     .command(TransportCommand::Append {
                         seqno,
@@ -165,9 +205,7 @@ async fn collect_blobs(
                             message: Some(pb::agent_client_message::Message::KvClientMessage(
                                 pb::KvClientMessage {
                                     id: kv.id,
-                                    message: Some(pb::kv_client_message::Message::SetBlobResult(
-                                        pb::SetBlobResult { error: None },
-                                    )),
+                                    message: Some(reply),
                                 },
                             )),
                         }),
@@ -186,6 +224,7 @@ async fn collect_blobs(
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await.unwrap();
+    assert!(expected_gets.is_empty(), "missing KV GET");
     (state.expect("checkpoint emitted"), sent)
 }
 
@@ -898,6 +937,146 @@ async fn late_parent_call_id_links_progress_after_compilation() {
     check_parent_progress(true).await;
 }
 
+async fn subscribe(
+    registry: &TransportRegistry,
+    id: &str,
+    headers: &[(&str, &str)],
+) -> axum::response::Response {
+    let mut request =
+        Request::post("/agent.v1.AgentService/RunSSE").header("content-type", "application/proto");
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let body = pb::BidiRequestId {
+        request_id: id.into(),
+    }
+    .encode_to_vec();
+    cursor::router(
+        registry.clone(),
+        NetworkClients::new(registry.store().clone()),
+    )
+    .unwrap()
+    .oneshot(request.body(Body::from(body)).unwrap())
+    .await
+    .unwrap()
+}
+
+async fn upload_idless_child(registry: &TransportRegistry, id: &str) -> TransportHandle {
+    let mut message = run("", None);
+    let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut message.message else {
+        unreachable!()
+    };
+    run.exclude_workspace_context = Some(true);
+    let response = append(
+        registry,
+        id,
+        &[
+            ("x-parent-request-id", "parent"),
+            ("x-cursor-client-type", "acp"),
+        ],
+        message,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    registry.local(id).await.unwrap()
+}
+
+#[tokio::test]
+async fn idless_child_without_a_reader_expires_without_a_model_call() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    let handle = upload_idless_child(&registry, "unread").await;
+    let mut output = handle.subscribe();
+    tokio::task::yield_now().await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(31)).await;
+    tokio::time::resume();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while output.recv().await.is_some() {}
+        while registry.local("unread").await.is_some() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("unread upload did not expire");
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn idless_child_without_a_checkpoint_uses_the_first_subscription_to_distinguish_tasks() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    for (id, call, expected) in [
+        ("first", "start", 1),
+        ("second", "resume", 2),
+        ("retry", "resume", 2),
+    ] {
+        queue_reply(&provider, id);
+        let handle = upload_idless_child(&registry, id).await;
+        let output = handle.subscribe();
+        // Let the upload reach preparation before its HTTP reader arrives.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let stream = subscribe(&registry, id, &[("x-parent-agent-tool-call-id", call)]).await;
+        assert_eq!(stream.status(), StatusCode::OK);
+        let (state, _) = collect_output(&registry, &handle, output, &[]).await;
+        assert_eq!(state.turns.len(), expected, "{id}");
+    }
+    let calls = provider.requests();
+    assert_eq!(calls.len(), 3);
+    assert!(calls[1].history.starts_with(&calls[0].history));
+    assert_eq!(calls[1].history, calls[2].history);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn run_sse_must_not_claim_or_replace_conflicting_parent_ids() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    let id = "split-child";
+    let task = "x-parent-agent-tool-call-id";
+    let request = "x-parent-request-id";
+    let prewarm = pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::PrewarmRequest(
+            pb::PrewarmRequest {
+                requested_model: Some(pb::RequestedModel {
+                    model_id: "plugin:test/provider/model".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )),
+    };
+    let response = append(&registry, id, &[(task, "task")], prewarm).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let handle = registry.local(id).await.unwrap();
+    let original = handle.parent().unwrap();
+    assert_eq!(original.request_id, None);
+    for headers in [
+        vec![(request, "")],
+        vec![(task, "other"), (request, "wrong")],
+    ] {
+        let rejected = subscribe(&registry, id, &headers).await;
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(handle.parent().as_ref(), Some(&original));
+    }
+    let first = subscribe(&registry, id, &[(request, "parent")]).await;
+    assert_eq!(first.status(), StatusCode::OK);
+    let bound = handle.parent().unwrap();
+    assert_eq!(bound.request_id.as_deref(), Some("parent"));
+    assert_eq!(bound.tool_call_id.as_deref(), Some("task"));
+    let conflict = subscribe(&registry, id, &[(request, "another")]).await;
+    assert_eq!(conflict.status(), StatusCode::BAD_REQUEST);
+    let replacement = subscribe(&registry, id, &[]).await;
+    assert_eq!(replacement.status(), StatusCode::OK);
+    assert_eq!(handle.parent(), Some(bound));
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
 async fn check_parent_progress(late: bool) {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
@@ -948,19 +1127,19 @@ async fn check_parent_progress(late: bool) {
             })
             .await
             .unwrap();
-            registry
-                .get_or_create(request)
-                .await
-                .unwrap()
-                .set_parent(cursor_server::cursor::TransportParent {
-                    request_id: None,
-                    tool_call_id: Some("parent-task".into()),
-                })
-                .unwrap();
+            let stream = subscribe(
+                &registry,
+                request,
+                &[("x-parent-agent-tool-call-id", "parent-task")],
+            )
+            .await;
+            assert_eq!(stream.status(), StatusCode::OK);
             first.notify_one();
+            return Some(stream);
         }
+        None
     };
-    let (state, ()) = tokio::join!(
+    let (state, _stream) = tokio::join!(
         complete(&registry, &provider, request, &headers, run("", None)),
         bind_parent
     );

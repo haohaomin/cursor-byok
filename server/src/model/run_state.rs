@@ -191,12 +191,9 @@ mod tests {
     #[test]
     fn candidate_call_states_keep_separate_accounts_and_share_only_run_binding() {
         let call = super::super::ModelCallState::default();
-        let a = call.candidate("a", std::time::Duration::from_secs(10));
-        let b = call.candidate("b", std::time::Duration::from_secs(10));
-        assert!(std::sync::Arc::ptr_eq(
-            &a,
-            &call.candidate("a", std::time::Duration::from_secs(10))
-        ));
+        let a = call.candidate("a");
+        let b = call.candidate("b");
+        assert!(std::sync::Arc::ptr_eq(&a, &call.candidate("a")));
         assert!(!std::sync::Arc::ptr_eq(&a, &b));
         assert!(std::sync::Arc::ptr_eq(&a.run, &b.run));
         *a.resource.lock() = Some(super::super::ResourceBinding {
@@ -208,10 +205,6 @@ mod tests {
             tried: vec![],
         });
         assert!(b.resource.lock().is_none());
-        assert!(call
-            .candidate("a", std::time::Duration::from_secs(10))
-            .resource
-            .lock()
-            .is_some());
+        assert!(call.candidate("a").resource.lock().is_some());
     }
 }

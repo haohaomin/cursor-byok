@@ -259,6 +259,63 @@ fn http_proxy_receives_absolute_uri_and_own_auth() {
 }
 
 #[test]
+fn http_keep_alive_refreshes_routes_without_cutting_an_active_stream() {
+    isolated(
+        "http_keep_alive_refreshes_routes_without_cutting_an_active_stream",
+        async {
+            let (mut runtime, port, _backend) = takeover().await;
+            let a = listener().await;
+            let b = listener().await;
+            std::env::set_var("HTTP_PROXY", format!("http://{}", a.local_addr().unwrap()));
+            let mut events = send(
+                port,
+                "GET http://extension.invalid/events",
+                "extension.invalid",
+            )
+            .await;
+            let (mut stream, _) = a.accept().await.unwrap();
+            assert!(read_head(&mut stream)
+                .await
+                .starts_with("GET http://extension.invalid/events "));
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 30\r\n\r\ndata: a\n\n").await.unwrap();
+            assert!(read_head(&mut events).await.starts_with("HTTP/1.1 200"));
+            let mut chunk = [0; 9];
+            events.read_exact(&mut chunk).await.unwrap();
+            assert_eq!(&chunk, b"data: a\n\n");
+
+            let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            for (route, id) in [(&a, b'a'), (&b, b'b')] {
+                std::env::set_var(
+                    "HTTP_PROXY",
+                    format!("http://{}", route.local_addr().unwrap()),
+                );
+                client.write_all(b"POST http://extension.invalid/mcp?q=1 HTTP/1.1\r\nHost: extension.invalid\r\nContent-Length: 2\r\n\r\n{}").await.unwrap();
+                let (mut upstream, _) = route.accept().await.unwrap();
+                assert!(read_head(&mut upstream)
+                    .await
+                    .starts_with("POST http://extension.invalid/mcp?q=1 HTTP/1.1"));
+                let mut body = [0; 2];
+                upstream.read_exact(&mut body).await.unwrap();
+                assert_eq!(&body, b"{}");
+                upstream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n")
+                    .await
+                    .unwrap();
+                upstream.write_u8(id).await.unwrap();
+                assert!(read_head(&mut client).await.starts_with("HTTP/1.1 200"));
+                assert_eq!(client.read_u8().await.unwrap(), id);
+            }
+            stream.write_all(b"data: b\n\n").await.unwrap();
+            events.read_exact(&mut chunk).await.unwrap();
+            assert_eq!(&chunk, b"data: b\n\n");
+            runtime.stop().await;
+            assert_eq!(stream.read(&mut [0; 1]).await.unwrap(), 0);
+            assert_eq!(events.read(&mut [0; 1]).await.unwrap(), 0);
+        },
+    );
+}
+
+#[test]
 fn socks5h_forwards_domain_and_http_default_port() {
     isolated("socks5h_forwards_domain_and_http_default_port", async {
         let (mut runtime, port, _backend) = takeover().await;

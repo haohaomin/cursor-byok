@@ -134,8 +134,16 @@ async fn route(
         registry.store().image_generation_settings().await?,
     );
     let handle = registry.open_duplex(&id)?;
+    // A prewarm can select a route before Cursor sends the actual Run. Record
+    // only that first Run frame, even if this stream later carries more turns.
+    let mut waiting_for_run = matches!(first.message.message, Some(Message::PrewarmRequest(_)));
     if let Some(trace) = handle.trace() {
         trace.begin(first.conversation_id(), "local_byok", first.model_id());
+        if !waiting_for_run {
+            if let Some(frame) = prefix.last() {
+                record_run_frame(trace, frame.clone(), first);
+            }
+        }
     }
     drop(prefix);
     let (mut headers, output) = run_sse::stream(handle.clone())?.into_parts();
@@ -159,6 +167,12 @@ async fn route(
                         "a local Run cannot switch to Cursor upstream".into(),
                     ));
                 }
+            }
+            if waiting_for_run && matches!(message.message.message, Some(Message::RunRequest(_))) {
+                if let Some(trace) = handle.trace() {
+                    record_run_frame(trace, frame, &message);
+                }
+                waiting_for_run = false;
             }
             bidi::append(&handle, message, None, Some(client.clone())).await?;
             seq += 1;
@@ -285,6 +299,10 @@ fn record_opening(trace: &CursorTraceRecorder, frame: Bytes, message: &bidi::Dec
         "cursor_official",
         message.model_id(),
     );
+    record_run_frame(trace, frame, message);
+}
+
+fn record_run_frame(trace: &CursorTraceRecorder, frame: Bytes, message: &bidi::DecodedAppend) {
     let mut metadata = message.trace_metadata();
     metadata["duplex"] = true.into();
     trace.request("run_request", frame, metadata);

@@ -15,23 +15,25 @@ use cursor_server::{
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-async fn cycle(
-    deltas: Vec<Value>,
-    completed: bool,
-) -> (
+fn frame(delta: Value) -> String {
+    let chunk = json!({"choices":[{"index":0,"delta":delta,"finish_reason":null}]});
+    format!("data: {chunk}\n\n")
+}
+
+type Cycle = (
     Result<ModelCycleResult, Box<ModelCycleFailure>>,
     Vec<RunEvent>,
-) {
-    let mut sse = deltas
-        .into_iter()
-        .map(|delta| {
-            let chunk = json!({"choices":[{"index":0,"delta":delta,"finish_reason":null}]});
-            format!("data: {chunk}\n\n")
-        })
-        .collect::<String>();
+);
+
+async fn cycle(deltas: Vec<Value>, completed: bool) -> Cycle {
+    let mut sse = deltas.into_iter().map(frame).collect::<String>();
     if completed {
         sse.push_str("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
     }
+    stream(sse).await
+}
+
+async fn stream(sse: String) -> Cycle {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let app = Router::new().route(
@@ -218,4 +220,41 @@ async fn stream_truncation_is_an_error_and_retains_partial_text() {
     assert!(
         matches!(failure.failure, RunFailure::Provider(message) if message.contains("stream ended without finish_reason"))
     );
+}
+
+#[tokio::test]
+async fn blank_data_between_deltas_keeps_literal_text_and_reasoning_intact() {
+    let mut sse = frame(json!({"reasoning_content":"plan"}));
+    sse.push_str(&frame(json!({"content":"<think>'"})));
+    sse.push_str("data:\n\ndata:   \t\n\nevent: ping\ndata:\n\n");
+    sse.push_str(&frame(json!({"content":" 后文 "})));
+    sse.push_str("data: [DONE]\n\n");
+    let (result, _) = stream(sse).await;
+    let result = result.unwrap();
+    assert_eq!(result.reasoning, "plan");
+    assert_eq!(result.text, "<think>' 后文 ");
+    assert_eq!(result.finish_reason, FinishReason::Stop);
+}
+
+#[tokio::test]
+async fn done_marker_accepts_outer_whitespace_without_a_finish_reason() {
+    let mut sse = frame(json!({"content":"answer"}));
+    sse.push_str("data:  [DONE] \t\r\n\r\n");
+    let (result, _) = stream(sse).await;
+    let result = result.unwrap();
+    assert_eq!(result.text, "answer");
+    assert_eq!(result.finish_reason, FinishReason::Stop);
+}
+
+#[tokio::test]
+async fn empty_data_cannot_end_a_stream_or_hide_a_broken_event() {
+    for tail in [
+        "data:\n\n",
+        "event: error\ndata:\n\ndata: [DONE]\n\n",
+        "data: [DONE]junk\n\ndata: [DONE]\n\n",
+    ] {
+        let prefix = frame(json!({"content":"partial"}));
+        let (result, _) = stream(format!("{prefix}{tail}")).await;
+        assert_eq!(result.unwrap_err().partial_text, "partial");
+    }
 }

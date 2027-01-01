@@ -8,6 +8,8 @@ use globset::Glob;
 use semble_core::{index::IndexSnapshot, source::SnapshotFile, SearchEngine};
 use std::{collections::BTreeMap, sync::Arc};
 
+const INDEX_SOURCE: &str = "Cursor editor lines";
+
 async fn load_engine(
     store: &Store,
     engine: Option<Arc<SearchEngine>>,
@@ -20,9 +22,19 @@ async fn load_engine(
 fn bodies(files: &[RepositoryFile]) -> Vec<SnapshotFile> {
     files
         .iter()
-        .map(|file| SnapshotFile {
-            relative_path: file.source_path.clone(),
-            bytes: file.content.as_bytes().to_vec(),
+        .map(|file| {
+            // Semble recognizes LF and CRLF. Cursor also starts a line at a
+            // lone CR. Keep the uploaded bytes and native sync hash intact.
+            let mut bytes = file.content.as_bytes().to_vec();
+            for (i, _) in file.content.match_indices('\r') {
+                if bytes.get(i + 1) != Some(&b'\n') {
+                    bytes[i] = b'\n';
+                }
+            }
+            SnapshotFile {
+                relative_path: file.source_path.clone(),
+                bytes,
+            }
         })
         .collect()
 }
@@ -43,6 +55,7 @@ pub(super) async fn ensure_index(
         let previous = match cached {
             Ok(Some(snapshot))
                 if state.revision == state.indexed_revision
+                    && snapshot.source_identity == INDEX_SOURCE
                     && engine.snapshot_is_current(&snapshot) =>
             {
                 return Ok((state.files, snapshot));
@@ -55,11 +68,12 @@ pub(super) async fn ensure_index(
         };
         let source = bodies(&state.files);
         let worker = engine.clone();
-        let snapshot =
+        let mut snapshot =
             tokio::task::spawn_blocking(move || worker.prepare_snapshot(&source, previous))
                 .await
                 .map_err(|error| Error::Store(format!("index worker failed: {error}")))?
                 .map_err(|error| Error::Store(format!("build local repository index: {error}")))?;
+        snapshot.source_identity = INDEX_SOURCE.into();
         let json = serde_json::to_string(&snapshot)?;
         if store
             .repository_save_index(id, state.revision, &state.sync_id, &json)
