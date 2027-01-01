@@ -18,7 +18,11 @@ export type NetworkRequestInit = {
 };
 
 /** A transport failure reported by the host; configuration and HTTP status errors are separate. */
-export class NetworkError extends Error {}
+export class NetworkError extends Error {
+  constructor(message: string, readonly stage: "connect" | "response") {
+    super(message);
+  }
+}
 
 export type NetworkResponse = {
   status: number;
@@ -112,11 +116,13 @@ export function __descriptor(definition: ProviderPluginDefinition) {
         description: action.description ?? null,
         target: action.target ?? "resource",
         destructive: action.destructive ?? false,
-        automation: action.automation ? {
-          kind: action.automation.kind,
-          defaultEnabled: action.automation.defaultEnabled ?? false,
-          hidden: action.automation.hidden ?? false,
-        } : null,
+        automation: action.automation
+          ? {
+            kind: action.automation.kind,
+            defaultEnabled: action.automation.defaultEnabled ?? false,
+            hidden: action.automation.hidden ?? false,
+          }
+          : null,
       })),
       canExport: resource.export?.enabled ?? true,
       canRefresh: resource.refresh !== undefined,

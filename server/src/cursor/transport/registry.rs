@@ -18,7 +18,7 @@ use crate::{
     Result,
 };
 
-use super::{OutputHub, TransportHandle, APPEND_WAIT};
+use super::{OutputHub, TransportHandle, TransportParent, APPEND_WAIT};
 
 #[derive(Clone)]
 pub struct TransportRegistry {
@@ -44,10 +44,14 @@ struct Routes {
 
 struct UpstreamRoute {
     generation: u64,
-    // Zero after any initial upload succeeds. Later retries cannot undo it.
+    // A stream can outlive all failed uploads. Until one succeeds, a retry
+    // still owns this route even if the last subscriber leaves.
+    accepted: bool,
     pending_uploads: usize,
     streams: usize,
 }
+
+const UPLOAD_FAILED: &str = "official upload failed or was cancelled";
 
 #[derive(Clone)]
 struct LocalTransport {
@@ -165,18 +169,27 @@ impl TransportRegistry {
     }
 
     pub async fn get_or_create(&self, request_id: &str) -> Result<TransportHandle> {
-        self.open_local(request_id, LocalMode::Internal)
+        self.open_local(request_id, LocalMode::Internal, None)
     }
 
-    pub(crate) fn get_or_create_for_append(&self, request_id: &str) -> Result<TransportHandle> {
-        self.open_local(request_id, LocalMode::Split)
+    pub(crate) fn get_or_create_for_append(
+        &self,
+        request_id: &str,
+        parent: Option<&TransportParent>,
+    ) -> Result<TransportHandle> {
+        self.open_local(request_id, LocalMode::Split, parent)
     }
 
     pub(crate) fn open_duplex(&self, request_id: &str) -> Result<TransportHandle> {
-        self.open_local(request_id, LocalMode::Duplex)
+        self.open_local(request_id, LocalMode::Duplex, None)
     }
 
-    fn open_local(&self, request_id: &str, mode: LocalMode) -> Result<TransportHandle> {
+    fn open_local(
+        &self,
+        request_id: &str,
+        mode: LocalMode,
+        parent: Option<&TransportParent>,
+    ) -> Result<TransportHandle> {
         let mut routes = self.inner.routes.lock();
         if self.inner.shutdown.is_cancelled() {
             return Err(crate::Error::Cancelled);
@@ -220,6 +233,11 @@ impl TransportRegistry {
         }
         let mut handle = TransportHandle::new(request_id.into(), commands, output, trace);
         if mode == LocalMode::Split {
+            // A waiting RunSSE must not claim a conflicting ID between
+            // publication of the route and admission of the first upload.
+            if let Some(parent) = parent {
+                handle.set_parent(parent.clone())?;
+            }
             handle.first_stream = Some(self.inner.shutdown.child_token());
         }
         routes.generation += 1;
@@ -300,7 +318,7 @@ impl TransportRegistry {
             ));
         }
         if let Some(route) = routes.upstream.get_mut(request_id) {
-            if route.pending_uploads > 0 {
+            if !route.accepted {
                 route.pending_uploads += 1;
             }
             return Ok(route.generation);
@@ -312,6 +330,7 @@ impl TransportRegistry {
             request_id.into(),
             UpstreamRoute {
                 generation,
+                accepted: false,
                 streams: 0,
                 pending_uploads: 1,
             },
@@ -379,6 +398,7 @@ impl TransportRegistry {
             else {
                 return;
             };
+            route.accepted = true;
             route.pending_uploads = 0;
             if route.streams > 0 {
                 return;
@@ -413,9 +433,8 @@ impl TransportRegistry {
             .filter(|route| route.generation == generation && route.pending_uploads > 0)
         {
             route.pending_uploads -= 1;
-            if route.pending_uploads == 0 {
-                self.trace(request_id)
-                    .finish(Some("official upload failed or was cancelled"));
+            if route.pending_uploads == 0 && route.streams == 0 {
+                self.trace(request_id).finish(Some(UPLOAD_FAILED));
                 routes.upstream.remove(request_id);
             }
         }
@@ -436,7 +455,11 @@ impl TransportRegistry {
             route.streams -= 1;
             // An in-flight upload still owns the route even if its stream left.
             if route.streams == 0 && route.pending_uploads == 0 {
-                self.trace(request_id).finish(error);
+                self.trace(request_id).finish(if route.accepted {
+                    error
+                } else {
+                    Some(UPLOAD_FAILED)
+                });
                 routes.upstream.remove(request_id);
             }
         }
@@ -492,6 +515,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn published_split_route_already_owns_the_first_uploads_parent_id() {
+        let registry = TransportRegistry::new(
+            Store::connect("sqlite::memory:").await.unwrap(),
+            Arc::new(NoProvider),
+            PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        );
+        let first = TransportParent {
+            request_id: Some("parent".into()),
+            tool_call_id: None,
+        };
+        let id = "split-child";
+        let upload = registry.get_or_create_for_append(id, Some(&first)).unwrap();
+        // Observe the route before bidi::append gets to enqueue sequence zero.
+        let TransportRoute::Local(generation) = registry.wait_route(id).await.unwrap() else {
+            panic!("expected a local route");
+        };
+        let subscriber = registry.local_at(id, generation).unwrap();
+        assert!(subscriber
+            .bind_subscription(TransportParent {
+                request_id: Some("other".into()),
+                tool_call_id: Some("wrong-task".into()),
+            })
+            .await
+            .is_err());
+        assert_eq!(upload.parent(), Some(first));
+        registry.shutdown().await;
+    }
+
+    #[tokio::test]
     async fn upstream_stream_can_rejoin_after_dropping_during_upload() {
         let registry = TransportRegistry::new(
             Store::connect("sqlite::memory:").await.unwrap(),
@@ -510,6 +562,28 @@ mod tests {
         registry.accept_upstream(id, generation, APPEND_WAIT);
         registry.subscribe_upstream(id, generation).unwrap();
         registry.unsubscribe_upstream(id, generation, None);
+        assert!(!registry.upstream(id));
+        registry.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn an_upload_retry_outlives_the_first_stream_after_initial_failure() {
+        let registry = TransportRegistry::new(
+            Store::connect("sqlite::memory:").await.unwrap(),
+            Arc::new(NoProvider),
+            PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        );
+        let id = "official-upload-retry";
+        let first = registry.mark_upstream(id).unwrap();
+        registry.subscribe_upstream(id, first).unwrap();
+        registry.reject_upstream(id, first);
+        let retry = registry.mark_upstream(id).unwrap();
+        assert_eq!(retry, first);
+        registry.unsubscribe_upstream(id, first, None);
+        assert!(registry.upstream(id));
+        registry.accept_upstream(id, retry, APPEND_WAIT);
+        registry.subscribe_upstream(id, retry).unwrap();
+        registry.unsubscribe_upstream(id, retry, None);
         assert!(!registry.upstream(id));
         registry.shutdown().await;
     }

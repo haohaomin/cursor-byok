@@ -2,6 +2,55 @@
 use super::*;
 
 #[tokio::test]
+async fn idless_child_redelivery_can_inherit_the_completed_turn_mode() {
+    use pb::AgentMode::{Agent, Ask, Plan, Unspecified};
+    let instruction = |id: &str, mode| {
+        let mut input = action(id, "RETRY_MODE_504");
+        let Some(pb::conversation_action::Action::UserMessageAction(batch)) = &mut input.action
+        else {
+            unreachable!()
+        };
+        batch.user_message.as_mut().unwrap().mode = mode as i32;
+        input
+    };
+    for (first, next, id, expected) in [
+        (Agent, Unspecified, "", 1),
+        (Ask, Unspecified, "", 1),
+        (Plan, Unspecified, "", 1),
+        (Unspecified, Agent, "", 2),
+        (Agent, Ask, "", 2),
+        (Ask, Agent, "", 2),
+        (Plan, Unspecified, "another", 2),
+    ] {
+        let provider = fake_provider::FakeProvider::default();
+        provider.push(response("first", None));
+        provider.push(response("second", None));
+        let (_dir, registry, mut client) = setup_run(
+            &provider,
+            instruction("", first),
+            Some("generalPurpose".into()),
+        )
+        .await;
+        client
+            .replay_after_turn_end(pb::AgentClientMessage {
+                message: Some(pb::agent_client_message::Message::ConversationAction(
+                    instruction(id, next),
+                )),
+            })
+            .await;
+        let requests = provider.requests();
+        registry.shutdown().await;
+        assert_eq!(requests.len(), expected, "{first:?} to {next:?}, id={id}");
+        assert_eq!(client.checkpoint.unwrap().turns.len(), expected);
+        assert!(requests
+            .last()
+            .unwrap()
+            .history
+            .starts_with(&requests[0].history));
+    }
+}
+
+#[tokio::test]
 async fn immediate_followup_after_resume_keeps_the_just_completed_turn() {
     after_resume(Next::User).await;
 }
@@ -22,6 +71,11 @@ async fn followup_during_final_blob_delivery_keeps_the_committed_answer() {
 }
 
 #[tokio::test]
+async fn late_injection_cannot_block_followup_during_final_blob_delivery() {
+    after_resume(Next::FinalBlobClaim).await;
+}
+
+#[tokio::test]
 async fn followup_during_summary_delivery_preserves_the_new_archive() {
     after_resume(Next::Summary).await;
 }
@@ -31,6 +85,7 @@ enum Next {
     Child,
     Branch,
     FinalBlob,
+    FinalBlobClaim,
     Summary,
 }
 
@@ -82,11 +137,19 @@ async fn after_resume(next: Next) {
             None,
             vec![],
         ),
-        Next::User | Next::FinalBlob | Next::Summary => runtime_user("third", "NEXT_504"),
+        Next::User | Next::FinalBlob | Next::FinalBlobClaim | Next::Summary => {
+            runtime_user("third", "NEXT_504")
+        }
         Next::Child => runtime_user("", "NEXT_504"),
     };
-    if matches!(next, Next::FinalBlob | Next::Summary) {
-        follow_up_before_receipt(&mut client, followup, answer).await;
+    if matches!(next, Next::FinalBlob | Next::FinalBlobClaim | Next::Summary) {
+        follow_up_before_receipt(
+            &mut client,
+            followup,
+            answer,
+            matches!(next, Next::FinalBlobClaim),
+        )
+        .await;
     } else {
         client.replay_after_turn_end(followup).await;
     }
@@ -120,6 +183,7 @@ async fn follow_up_before_receipt(
     client: &mut Client,
     followup: pb::AgentClientMessage,
     answer: &str,
+    claim: bool,
 ) {
     let mut followup = Some(followup);
     let mut held = None;
@@ -136,6 +200,9 @@ async fn follow_up_before_receipt(
             if String::from_utf8_lossy(&set.blob_data).contains(answer) {
                 if let Some(action) = followup.take() {
                     held = Some(set.blob_id);
+                    if claim {
+                        client.send(claim_user("second", "RESUMED_504")).await;
+                    }
                     client.send(action).await;
                     continue;
                 }

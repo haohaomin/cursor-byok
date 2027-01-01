@@ -253,6 +253,23 @@ async fn remove_if_exists(path: &Path) -> Result<()> {
     }
 }
 
+/// Reset holds the registry's exclusive gate until both directory removals
+/// finish. A short-lived Windows reader can outlast the stopped worker.
+pub(super) async fn remove_directory(path: &Path) -> io::Result<()> {
+    const SHARING_VIOLATION: i32 = 32;
+    let mut retries = if cfg!(windows) { 20 } else { 0 };
+    loop {
+        match tokio::fs::remove_dir_all(path).await {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if retries > 0 && error.raw_os_error() == Some(SHARING_VIOLATION) => {
+                retries -= 1;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            result => return result,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

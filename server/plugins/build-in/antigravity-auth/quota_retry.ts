@@ -1,8 +1,11 @@
-/** Rate-limit hints are durations. Never guess an epoch timestamp from their magnitude. */
+import { retryAfterDelayMs } from "cursor-byok:provider";
+
+/** Numeric rate-limit hints are durations, even when they look like epoch timestamps. */
 export function quotaRetryAtMs(
   error: string | undefined,
   previous: number | null | undefined,
   nowMs: number,
+  retryAfter?: string,
 ): number {
   let longestDelay = 0;
   const add = (delay: number | null) => {
@@ -10,6 +13,7 @@ export function quotaRetryAtMs(
       longestDelay = Math.max(longestDelay, delay);
     }
   };
+  add(retryAfterDelayMs(retryAfter, nowMs));
   let message = error ?? "";
   try {
     const root = object(JSON.parse(message));

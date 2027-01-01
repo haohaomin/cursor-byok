@@ -498,6 +498,10 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
                 tool_call_id: call.call_id.clone(),
             })
         }
+        Some(pb::tool_call::Tool::AskQuestionToolCall(tool)) => {
+            // An incomplete streamed question can still have a card before validation.
+            tool.args = super::query::ask_question_args(call).ok();
+        }
         Some(pb::tool_call::Tool::SwitchModeToolCall(tool)) => {
             tool.args = Some(pb::SwitchModeArgs {
                 target_mode_id: string("target_mode_id"),

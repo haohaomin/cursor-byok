@@ -72,65 +72,114 @@ fn preview(diff: &TextDiff<'_, '_, str>, ops: Cow<'_, [DiffOp]>, limit: usize) -
     // A single unchanged line can crowd every change out of the card. Let
     // similar recalculate hunk positions before cutting any changed text.
     let mut bytes = vec![0; limit];
+    let hunks = |ops, context| {
+        group_diff_ops(ops, context)
+            .into_iter()
+            .map(|group| UnifiedDiffHunk::new(group, diff, true))
+    };
     let mut remaining = bytes.as_mut_slice();
-    if group_diff_ops(ops.to_vec(), 3).into_iter().all(|group| {
-        UnifiedDiffHunk::new(group, diff, true)
-            .to_writer(&mut remaining)
-            .is_ok()
-    }) {
-        let used = limit - remaining.len();
-        bytes.truncate(used);
-        return String::from_utf8(bytes).expect("diff of UTF-8 lines");
+    if !hunks(ops.to_vec(), 3).all(|hunk| hunk.to_writer(&mut remaining).is_ok()) {
+        remaining = bytes.as_mut_slice();
+        let compact: Vec<_> = hunks(ops.into_owned(), 0).collect();
+        if !compact
+            .iter()
+            .all(|hunk| hunk.to_writer(&mut remaining).is_ok())
+        {
+            return partial_preview(&compact, limit);
+        }
     }
-    let mut compact = String::new();
-    for group in group_diff_ops(ops.into_owned(), 0) {
-        use std::fmt::Write;
-        let start = compact.len();
-        write!(compact, "{}", UnifiedDiffHunk::new(group, diff, true)).unwrap();
-        if compact.len() <= limit {
+    let used = limit - remaining.len();
+    bytes.truncate(used);
+    String::from_utf8(bytes).expect("diff of UTF-8 lines")
+}
+
+fn partial_preview(hunks: &[UnifiedDiffHunk<'_, '_, '_, str>], limit: usize) -> String {
+    // Share space between changes, carrying unused bytes forward. On
+    // scattered rewrites, allow a header and several lines on each side
+    // so leading insertions don't crowd out the first replacement.
+    const MIN_HUNK: usize = 256;
+    let mut preview = String::new();
+    for (i, hunk) in hunks.iter().enumerate() {
+        let count = hunks.len() - i;
+        let available = limit - preview.len();
+        let text = hunk.to_string();
+        let share = (available / count).max(MIN_HUNK).min(available);
+        if text.len() <= share {
+            preview.push_str(&text);
             continue;
         }
-        // Keep completed hunks verbatim. The overflowing hunk can list a
-        // whole file's worth of deletions before its first addition.
-        if let Some(part) = replacement_preview(&compact[start..], limit - start) {
-            compact.truncate(start);
-            compact.push_str(&part);
-            return compact;
+        if available < MIN_HUNK {
+            preview.push_str(&text);
+            return excerpt(&preview, limit).into_owned();
         }
-        return excerpt(&compact, limit).into_owned();
+        preview.push_str(&hunk_preview(&text, share));
     }
-    compact
+    preview
 }
 
 const TRUNCATED: &str = " [truncated]";
 
-fn replacement_preview(hunk: &str, limit: usize) -> Option<String> {
-    let (removed, new) = hunk.split_once("\n+")?;
-    let (header, old) = removed.split_once("\n-")?;
-    // Both sides can begin with the same very long line. Keep the first
-    // changed character in view, including when it ends a UTF-8 sequence.
-    let common = old
-        .bytes()
-        .zip(new.bytes())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let start = old.floor_char_boundary(common.saturating_sub(limit / 8));
-    let mark = if start == 0 { "" } else { "[truncated] " };
-    let (old, new) = (&old[start..], &new[start..]);
-    let budget = limit.checked_sub(header.len() + 4 + mark.len() * 2)?;
-    // There must be space on each side for the first differing character
-    // and its truncation marker. Otherwise use the ordinary bounded excerpt.
-    if budget / 2 < common - start + char::MAX.len_utf8() + TRUNCATED.len() {
-        return None;
+// A compact hunk contains consecutive deletions followed by insertions.
+// Keep their original order and line numbers, including EOF markers.
+fn hunk_preview(hunk: &str, limit: usize) -> String {
+    let (header, body) = hunk.split_once('\n').expect("unified diff header");
+    let added = hunk.find("\n+").map_or(hunk.len(), |i| i + 1);
+    let old = &hunk[header.len() + 1..added];
+    let new = &hunk[added..];
+    let mut out = format!("{header}\n");
+    let budget = limit - out.len();
+    // Short lines donate their unused bytes to longer ones. Reserve enough
+    // for both truncation markers and a visible change on each long line.
+    let share = (budget / body.lines().count()).max(64);
+    let mut remaining = budget;
+    let mut long = 0;
+    for line in body.split_inclusive('\n') {
+        if line.len() > share {
+            long += 1;
+        } else {
+            remaining = remaining.saturating_sub(line.len());
+        }
     }
-    let left = old
-        .len()
-        .min((budget / 2).max(budget.saturating_sub(new.len())));
-    Some(format!(
-        "{header}\n-{mark}{}\n+{mark}{}",
-        excerpt(old, left),
-        excerpt(new, budget - left)
-    ))
+    if long == 0 || remaining / long < share {
+        // Too many rows to show individually. Retain the start of each side.
+        let left = old
+            .len()
+            .min((budget / 2).max(budget.saturating_sub(new.len())));
+        for (side, width) in [(old, left), (new, budget - left)] {
+            if side.is_empty() {
+                continue;
+            }
+            out.push_str(&excerpt(side.trim_end_matches('\n'), width - 1));
+            out.push('\n');
+        }
+        return out;
+    }
+    let width = remaining / long;
+    for (side, other) in [(old, new), (new, old)] {
+        let mut peers = other.lines();
+        for line in side.lines() {
+            let peer = peers.next();
+            if line.len() < width {
+                out.push_str(line);
+                out.push('\n');
+                continue;
+            }
+            let (sign, text) = line.split_at(1);
+            let common = peer.map_or(0, |p| {
+                text.bytes()
+                    .zip(p.bytes().skip(1))
+                    .take_while(|(a, b)| a == b)
+                    .count()
+            });
+            let start = text.floor_char_boundary(common.saturating_sub(width / 4));
+            let marker = if start == 0 { "" } else { "[truncated] " };
+            out.push_str(sign);
+            out.push_str(marker);
+            out.push_str(&excerpt(&text[start..], width - marker.len() - 2));
+            out.push('\n');
+        }
+    }
+    out
 }
 
 fn excerpt(text: &str, limit: usize) -> Cow<'_, str> {
@@ -194,6 +243,73 @@ mod tests {
             assert!(text.contains("-first-old\n+first-new"));
             assert!(text.contains("@@ -3 +3 @@"));
             assert!(text.contains("旧值") && text.contains("新值"));
+        }
+    }
+
+    #[test]
+    fn oversized_hunks_leave_room_for_later_changes() {
+        let long = "共同🙂".repeat(4100);
+        let first = format!("{long}旧甲{long}\n");
+        let next = format!("{long}新甲{long}\n");
+        for limit in [4096, 32768] {
+            for (left, right, added, removed) in [
+                (first.as_str(), next.as_str(), 2, 2),
+                ("", &next[long.len()..], 2, 1),
+                (&first[long.len()..], "", 1, 2),
+            ] {
+                let before = format!("{left}keep\n{long}旧乙{long}");
+                let after = format!("{right}keep\n{long}新乙{long}");
+                let (a, r, text) = super::summary(&before, &after, limit);
+                assert_eq!((a, r), (added, removed));
+                assert!(text.len() <= limit && text.contains("[truncated]"));
+                assert_eq!(text.contains("旧甲"), removed == 2);
+                assert_eq!(text.contains("新甲"), added == 2);
+                assert!(text.contains(&format!("\n@@ -{} +{} @@\n", removed + 1, added + 1)));
+                assert!(text.contains("旧乙") && text.contains("新乙"));
+            }
+        }
+    }
+
+    #[test]
+    fn adjacent_changes_keep_each_line_and_its_first_difference_visible() {
+        let common = "共同🙂".repeat(4100);
+        let file = |v| format!("{v}头\n{common}{v}甲{common}\n{common}{v}乙");
+        for limit in [4096, 32768] {
+            let (added, removed, text) = super::summary(&file("原"), &file("变"), limit);
+            assert_eq!((added, removed), (3, 3));
+            assert!(text.len() <= limit);
+            let mut lines = text.lines();
+            assert_eq!(lines.next(), Some("@@ -1,3 +1,3 @@"));
+            for (sign, label) in [('-', "原"), ('+', "变")] {
+                for suffix in ["头", "甲", "乙"] {
+                    let line = lines.next().unwrap();
+                    assert!(line.starts_with(sign) && line.contains(&format!("{label}{suffix}")));
+                }
+                assert_eq!(lines.next(), Some("\\ No newline at end of file"));
+            }
+            assert_eq!(lines.next(), None);
+        }
+    }
+
+    #[test]
+    fn long_insertions_and_deletions_leave_space_for_the_next_line() {
+        let long = format!("keep\n{}\ntail\n", "🙂".repeat(10000));
+        for (before, after, sign) in [("keep\n", long.as_str(), '+'), (&long, "keep\n", '-')] {
+            for limit in [4096, 32768] {
+                let (_, _, text) = super::summary(before, after, limit);
+                assert!(text.len() <= limit && text.contains("[truncated]"));
+                assert!(text.ends_with(&format!("\n{sign}tail\n")));
+            }
+        }
+    }
+
+    #[test]
+    fn dense_replacements_reserve_the_line_break_before_a_short_insertion() {
+        let before = "deleted\n".repeat(2000);
+        for limit in [256, 4096] {
+            let (_, _, text) = super::summary(&before, "new\n", limit);
+            assert!(text.len() <= limit);
+            assert!(text.ends_with("[truncated]\n+new\n"));
         }
     }
 

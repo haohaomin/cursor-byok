@@ -29,7 +29,7 @@ pub(super) async fn start(
             codec::mcp_state_request(id, call)
         }
         "callmcptool" => {
-            let args = match codec::mcp_meta_args(call, context) {
+            let args = match codec::mcp_meta_args(call, &context.mcp_routes) {
                 Ok(args) => args,
                 Err(Error::Protocol(error)) => {
                     return Ok(ToolStart {

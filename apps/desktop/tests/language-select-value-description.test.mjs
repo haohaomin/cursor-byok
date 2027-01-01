@@ -59,7 +59,7 @@ function stage(locale) {
     useSyncExternalStore: (_, get) => get(), setNumberFormatLocale, setRuntimeLocale });
   i18n.initializeI18n();
   const TitledCard = ({ title, children }) => createElement("section", {}, createElement("h2", {}, title), children);
-  const leafNames = ["PageContent", "LegacyModelImport", "AppLifecycleSettingsCard", "CursorPromptsCard", "CommitSettingsCard",
+  const leafNames = ["PageContent", "LegacyModelImport", "ConversationStorageRow", "AppLifecycleSettingsCard", "CursorPromptsCard", "CommitSettingsCard",
     "CompactionSettingsCard", "AppApiSettingsCard", "ImageGenerationSettingsCard", "ExternalApiSettingsCard", "ExploreSettingsCard",
     "PricingSettingsCard", "ProxySettingsCard", "TabSettingsCard", "Button", "Checkbox", "DestructiveConfirm", "FormField", "TextInput"];
   const SettingsPage = loadPage({

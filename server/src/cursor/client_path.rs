@@ -53,6 +53,16 @@ pub(super) fn comparison_key(path: &str) -> Cow<'_, str> {
     windows_key(path).map_or(Cow::Borrowed(path), Cow::Owned)
 }
 
+/// The path shown in the IDE listing and its distinct workspace display name.
+pub(super) fn ide_paths(file: &pb::invocation_context::ide_state::File) -> (&str, Option<&str>) {
+    let relative = file.relative_path.as_deref();
+    if file.path.trim().is_empty() {
+        return (relative.unwrap_or_default(), None);
+    }
+    let name = relative.filter(|r| !r.trim().is_empty() && !same(r, &file.path));
+    (&file.path, name)
+}
+
 // Only the accompanying absolute path establishes the host syntax of a
 // relative name. Preserve workspace display names and POSIX backslashes.
 pub(super) fn relative_key(path: &str, relative: &str) -> Option<String> {

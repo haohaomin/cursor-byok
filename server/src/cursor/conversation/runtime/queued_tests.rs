@@ -88,6 +88,11 @@ async fn cli_can_bind_after_turn_end_without_losing_the_answer() {
 }
 
 #[tokio::test]
+async fn cli_can_bind_after_turn_end_on_subscription_without_another_append() {
+    delayed_follow_up(Delay::CliSubscribe).await;
+}
+
+#[tokio::test]
 async fn disconnect_after_turn_ended_preserves_success() {
     delayed_follow_up(Delay::Disconnect).await;
 }
@@ -101,6 +106,7 @@ enum Delay {
     Cli,
     CliSplit,
     CliAfterTurn,
+    CliSubscribe,
     Admission,
     Sequence,
     Both,
@@ -117,7 +123,8 @@ async fn delayed_follow_up(delay: Delay) {
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
     );
     let handle = registry.get_or_create("closing-queue").await.unwrap();
-    let cli = matches!(delay, Delay::Cli | Delay::CliSplit | Delay::CliAfterTurn);
+    let late = matches!(delay, Delay::CliAfterTurn | Delay::CliSubscribe);
+    let cli = late || matches!(delay, Delay::Cli | Delay::CliSplit);
     let parent = cli.then(|| registry.conversations().cli().open("parent"));
     let mut status = parent.as_ref().map(|parent| {
         use crate::cursor::transport::{RunClient, TransportParent};
@@ -126,7 +133,7 @@ async fn delayed_follow_up(delay: Delay) {
                 Some("closing-queue"),
                 Some(TransportParent {
                     request_id: (!matches!(delay, Delay::CliSplit)).then(|| "parent".into()),
-                    tool_call_id: (!matches!(delay, Delay::CliAfterTurn)).then(|| "task".into()),
+                    tool_call_id: (!late).then(|| "task".into()),
                 }),
                 Some(RunClient {
                     is_cli: true,
@@ -180,6 +187,7 @@ async fn delayed_follow_up(delay: Delay) {
     let mut text = String::new();
     let mut turns = 0;
     let mut confirmed = Vec::new();
+    let mut _subscription = None;
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(7), output.recv())
             .await
@@ -226,6 +234,32 @@ async fn delayed_follow_up(delay: Delay) {
                 }
                 Some(pb::interaction_update::Message::TurnEnded(_)) => {
                     turns += 1;
+                    if matches!(delay, Delay::CliSubscribe) {
+                        use axum::{body::Body, http::Request};
+                        use tower::ServiceExt;
+                        assert_eq!(*status.as_ref().unwrap().borrow(), Turn::Pending);
+                        let body = pb::BidiRequestId {
+                            request_id: handle.request_id().into(),
+                        }
+                        .encode_to_vec();
+                        let response = crate::api::cursor::router(
+                            registry.clone(),
+                            crate::network::NetworkClients::new(registry.store().clone()),
+                        )
+                        .unwrap()
+                        .oneshot(
+                            Request::post("/agent.v1.AgentService/RunSSE")
+                                .header("content-type", "application/proto")
+                                .header("x-parent-agent-tool-call-id", "task")
+                                .body(Body::from(body))
+                                .unwrap(),
+                        )
+                        .await
+                        .unwrap();
+                        assert_eq!(response.status(), axum::http::StatusCode::OK);
+                        _subscription = Some(response);
+                        continue;
+                    }
                     if matches!(delay, Delay::CliAfterTurn) {
                         assert_eq!(*status.as_ref().unwrap().borrow(), Turn::Pending);
                         handle
@@ -320,14 +354,14 @@ async fn delayed_follow_up(delay: Delay) {
             .await
             .unwrap()
             .unwrap();
-        let expected = if matches!(delay, Delay::CliAfterTurn) {
+        let expected = if late {
             "first-output"
         } else {
             "second-output"
         };
         assert_eq!(*status.borrow(), Turn::Completed(expected.into()));
     }
-    if matches!(delay, Delay::Disconnect | Delay::CliAfterTurn) {
+    if late || matches!(delay, Delay::Disconnect) {
         assert!(confirmed.is_empty());
         assert_eq!(turns, 1);
         assert_eq!(text, "first-output");

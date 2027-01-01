@@ -38,4 +38,4 @@ pub use system_prompt::*;
 pub(crate) use token_count::*;
 pub use tool::*;
 pub(crate) use tool_result_replay::limit_tool_result_text;
-pub(crate) use tool_schema::normalize_tool_parameters;
+pub(crate) use tool_schema::{missing_tool_arguments, normalize_tool_parameters};

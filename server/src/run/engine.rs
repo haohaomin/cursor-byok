@@ -238,9 +238,9 @@ impl RunEngine {
             settings: compaction_settings,
         };
 
-        // A provider refusal for an over-limit prompt triggers one compaction
-        // per run. A second refusal after compacting means the current input
-        // itself does not fit, and compacting again would only destroy history.
+        // Don't compact an already refused retry again. Once the provider
+        // accepts the input, a later tool result or follow-up can overflow
+        // independently in the same Run.
         let mut overflow_compacted = false;
         'model: loop {
             if cancellation.is_cancelled() {
@@ -514,7 +514,10 @@ impl RunEngine {
                     }
                 };
                 match cycle {
-                    Ok(cycle) => break 'attempt cycle,
+                    Ok(cycle) => {
+                        overflow_compacted = false;
+                        break 'attempt cycle;
+                    }
                     Err(cycle_failure) => {
                         if let Some(cycle_usage) = cycle_failure.usage {
                             if let Err(error) = update_context_usage_anchor(

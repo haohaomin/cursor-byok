@@ -16,7 +16,7 @@ async page => {
     document.querySelector(".monaco-editor .view-lines")?.textContent.includes(value), text);
   const replaceJson = async (value, marker) => {
     await lines.click();
-    await page.keyboard.press("Control+a");
+    await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Backspace");
     await page.keyboard.insertText(value);
     await editorText(marker);

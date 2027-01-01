@@ -1,4 +1,4 @@
-"""Report SQLite page usage without querying user records or changing the database."""
+"""Report SQLite page usage and trace payload sizes without exporting any content."""
 
 import argparse
 import sqlite3
@@ -21,6 +21,21 @@ def report(path):
                WHERE d.aggregate = 1
                GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 10"""
         ).fetchall()
+        # Match Store::clear_trace_artifacts_tx. Count each stored payload once,
+        # even if several traces use it. Keep this in the page report's snapshot.
+        trace_bytes = None
+        if db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'trace_only_blobs'"
+        ).fetchone():
+            # Visit only marked IDs, even on databases without query statistics.
+            (trace_bytes,) = db.execute(
+                """SELECT coalesce(sum(length(b.data)), 0)
+                   FROM trace_only_blobs AS t CROSS JOIN blobs AS b USING (blob_id)
+                   WHERE NOT EXISTS (
+                       SELECT 1 FROM blob_edges AS e
+                       WHERE e.parent_blob_id = t.blob_id OR e.child_blob_id = t.blob_id
+                   )"""
+            ).fetchone()
 
     # The WAL can contain multiple versions of the same pages. Show it separately.
     try:
@@ -30,6 +45,8 @@ def report(path):
     print(f"{'Bytes':>15}  Item")
     for name, size in [("database", total), ("free_pages", free), ("wal_file", wal)]:
         print(f"{size:15,d}  {name}")
+    if trace_bytes is not None:
+        print(f"{trace_bytes:15,d}  trace_only_blob_data")
     print("\nLargest tables including indexes")
     for name, size in tables:
         # Keep each table and its size on one line, even for quoted identifiers.

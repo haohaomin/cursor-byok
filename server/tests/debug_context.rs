@@ -472,6 +472,15 @@ async fn absent_resume_context_preserves_snapshot_but_explicit_empty_replaces_it
 
 #[tokio::test]
 async fn leaving_debug_without_a_snapshot_retires_only_the_logging_session() {
+    check_debug_exit(false).await;
+}
+
+#[tokio::test]
+async fn leaving_debug_with_a_repeated_snapshot_retires_the_logging_session() {
+    check_debug_exit(true).await;
+}
+
+async fn check_debug_exit(repeat_snapshot: bool) {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();
     let mut state = None;
@@ -489,7 +498,7 @@ async fn leaving_debug_without_a_snapshot_retires_only_the_logging_session() {
             unreachable!()
         };
         action.user_message.as_mut().unwrap().mode = mode as i32;
-        if id == "start" {
+        if id == "start" || (repeat_snapshot && id == "exit") {
             action
                 .request_context
                 .as_mut()

@@ -8,6 +8,8 @@ use tracing_appender::{
 };
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
+mod log_fields;
+
 const LOG_DIRECTORY_NAME: &str = "logs";
 const LOG_FILE_PREFIX: &str = "cursor-byok";
 const LOG_FILE_SUFFIX: &str = "log";
@@ -39,11 +41,7 @@ impl StartupDiagnostics {
         tracing_subscriber::registry()
             .with(filter)
             .with(tracing_subscriber::fmt::layer())
-            .with(
-                tracing_subscriber::fmt::layer()
-                    .with_ansi(false)
-                    .with_writer(file_writer),
-            )
+            .with(log_fields::plain_file_layer().with_writer(file_writer))
             .try_init()?;
 
         Ok(Self {

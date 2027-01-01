@@ -194,6 +194,80 @@ fn a_new_pool_cannot_keep_a_transient_proxy_after_switching_back() {
 }
 
 #[test]
+fn all_proxy_changes_only_rebuild_pools_when_a_scheme_uses_it() {
+    if !isolated("all_proxy_changes_only_rebuild_pools_when_a_scheme_uses_it") {
+        return;
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let (_directory, store) = fixtures::temp_store().await;
+            let network = NetworkClients::new(store);
+            let a = endpoint("A").await;
+            let b = endpoint("B").await;
+            let direct = endpoint("direct").await;
+            set_proxy(&a.url, "unused.invalid");
+            let initial = routes(&network, &direct.url, "A").await;
+            std::env::set_var("ALL_PROXY", &b.url);
+            tokio::time::sleep(REFRESH).await;
+            assert_eq!(routes(&network, &direct.url, "A").await, initial);
+
+            // A non-empty value can still be rejected by the proxy parser.
+            std::env::set_var("HTTP_PROXY", "invalid://unused.invalid");
+            tokio::time::sleep(REFRESH).await;
+            routes(&network, &direct.url, "B").await;
+            std::env::set_var("ALL_PROXY", &a.url);
+            tokio::time::sleep(REFRESH).await;
+            routes(&network, &direct.url, "A").await;
+        });
+}
+
+#[test]
+fn shadowed_proxy_settings_keep_connections_until_they_take_effect() {
+    if !isolated("shadowed_proxy_settings_keep_connections_until_they_take_effect") {
+        return;
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let (_directory, store) = fixtures::temp_store().await;
+            let network = NetworkClients::new(store);
+            let a = endpoint("A").await;
+            let b = endpoint("B").await;
+            let direct = endpoint("direct").await;
+            #[cfg(unix)]
+            {
+                set_proxy(&a.url, "");
+                let initial = routes(&network, &direct.url, "A").await;
+                // Uppercase wins even when its value is empty.
+                std::env::set_var("http_proxy", &b.url);
+                std::env::set_var("no_proxy", "*");
+                tokio::time::sleep(REFRESH).await;
+                assert_eq!(routes(&network, &direct.url, "A").await, initial);
+                std::env::remove_var("HTTP_PROXY");
+                tokio::time::sleep(REFRESH).await;
+                routes(&network, &direct.url, "B").await;
+            }
+
+            std::env::set_var("REQUEST_METHOD", "GET");
+            set_proxy(&a.url, "");
+            tokio::time::sleep(REFRESH).await;
+            let initial = routes(&network, &direct.url, "direct").await;
+            std::env::set_var("REQUEST_METHOD", "POST");
+            set_proxy(&b.url, "");
+            tokio::time::sleep(REFRESH).await;
+            assert_eq!(routes(&network, &direct.url, "direct").await, initial);
+            std::env::remove_var("REQUEST_METHOD");
+            tokio::time::sleep(REFRESH).await;
+            routes(&network, &direct.url, "B").await;
+        });
+}
+
+#[test]
 fn system_proxy_changes_refresh_all_client_roles() {
     if !isolated("system_proxy_changes_refresh_all_client_roles") {
         return;

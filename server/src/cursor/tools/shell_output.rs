@@ -256,14 +256,19 @@ fn preview(
         (head, &content[content.ceil_char_boundary(start)..])
     };
     // Cursor renders the combined preview instead of the individual streams.
-    // Reuse a stream's bounded text only when all its visible text is in the gap.
-    // Compare with the actual windows, including space taken by the notice.
+    // A short stream can straddle the cut. Replace its fragment with the
+    // complete text only when the original span is one contiguous stream.
+    let gap = padding + head.len()..original - tail.len();
     for (name, span, text) in streams {
-        if span.start < padding + head.len()
-            || span.end > original - tail.len()
-            || nonblank(text).is_none()
-        {
+        if span.end <= gap.start || span.start >= gap.end || nonblank(text).is_none() {
             continue;
+        }
+        if span.start < gap.start || span.end > gap.end {
+            if span.len() != text.trim_matches(js_whitespace).len() {
+                continue;
+            }
+            head = &head[..head.len().min(span.start.saturating_sub(padding))];
+            tail = &tail[span.end.saturating_sub(gap.end)..];
         }
         let middle = format!(
             "\n\n[truncated: {tool_name} result exceeded {limit} bytes; \

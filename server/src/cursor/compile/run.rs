@@ -1,7 +1,6 @@
 //! Compiles an AgentRunRequest into a PreparedRun.
 use std::collections::BTreeMap;
 
-use prost::Message;
 use uuid::Uuid;
 
 use crate::{
@@ -22,7 +21,11 @@ use crate::{
     Error, Result,
 };
 
-use super::{break_messages, context, hooks, insert_messages, model};
+use super::{
+    break_messages,
+    child_input::{self, subagent_input_id},
+    context, hooks, insert_messages, model,
+};
 
 struct ActionProjection {
     mode: i32,
@@ -218,6 +221,7 @@ pub(crate) async fn preflight(
     blobs: &BlobSynchronizer,
     context_sync: &RequestContextSynchronizer,
     store: &Store,
+    parent_call: Option<&str>,
 ) -> Result<RunInputs> {
     use pb::conversation_action::Action;
     let role = request.subagent_type_name.as_deref();
@@ -382,15 +386,28 @@ pub(crate) async fn preflight(
                     || m.pending_text_blob().is_some()
                     || m.selected_context.is_some())
         }) {
-            let saved = SavedInputs::before_input(
-                store,
-                &conversation(),
-                &user.message_id,
-                request.conversation_state.as_ref(),
-                base_messages.as_deref().unwrap_or_default(),
-            )
-            .await?;
-            copies.extend(action.retain_unconfirmed(|id| saved.has_bubble(id)));
+            if user.message_id.is_empty() && request.conversation_state.is_none() {
+                child_input::preflight_notes(
+                    action,
+                    &mut copies,
+                    subagent_role(role)?,
+                    parent_call,
+                    &conversation(),
+                    store,
+                    blobs,
+                )
+                .await?;
+            } else {
+                let saved = SavedInputs::before_input(
+                    store,
+                    &conversation(),
+                    &user.message_id,
+                    request.conversation_state.as_ref(),
+                    base_messages.as_deref().unwrap_or_default(),
+                )
+                .await?;
+                copies.extend(action.retain_unconfirmed(|id| saved.has_bubble(id)));
+            }
         }
         if !compacting {
             context::cache_duplicate_attachments(action, copies, blobs).await?;
@@ -423,7 +440,7 @@ pub(crate) async fn preflight(
 
 pub(crate) async fn prepare(
     request_id: &str,
-    request: &pb::AgentRunRequest,
+    request: &mut pb::AgentRunRequest,
     inputs: RunInputs,
     dependencies: PrepareDependencies<'_>,
 ) -> Result<(PreparedRun, CursorRunContext)> {
@@ -471,6 +488,16 @@ pub(crate) async fn prepare(
         None
     };
     use pb::conversation_action::Action;
+    let parent_call = parent.as_ref().and_then(|p| p.tool_call_id.as_deref());
+    // The generation remembers this same filtered action for redelivery
+    // after TurnEnded. The transport's original request stays untouched.
+    if let (Some(head), Some(role), Some(Action::UserMessageAction(action))) = (
+        local_head,
+        request.subagent_type_name.as_deref(),
+        request.action.as_mut().and_then(|a| a.action.as_mut()),
+    ) {
+        child_input::retain_local_notes(action, role, parent_call, head, store, blob_sync).await?;
+    }
     let incoming = request
         .action
         .as_ref()
@@ -503,13 +530,7 @@ pub(crate) async fn prepare(
         compacting,
         background_completion,
         explicit_resume,
-    } = action(
-        request,
-        conversation_mode,
-        parent.as_ref().and_then(|p| p.tool_call_id.as_deref()),
-        blob_sync,
-    )
-    .await?;
+    } = action(request, conversation_mode, parent_call, blob_sync).await?;
     let project_root =
         crate::cursor::projects::is_root(request, &conversation_id, store, blob_sync).await?;
     let RunInputs {
@@ -1189,77 +1210,6 @@ fn subagent_role(role: Option<&str>) -> Result<&str> {
         .ok_or_else(|| Error::Protocol("Cursor user message action has no message_id".into()))
 }
 
-// Anchor an idless child by both its client position and its actual instruction.
-// The position alone is empty on a fresh connection. Text alone would collapse
-// an intentionally repeated instruction after the next checkpoint.
-fn subagent_input_id(
-    state: Option<&pb::ConversationStateStructure>,
-    role: &str,
-    user: &pb::UserMessage,
-    action_context: &break_messages::ActionContext<'_>,
-    scope: impl serde::Serialize,
-    selection: Option<String>,
-    trailing: Option<&pb::ConversationHistory>,
-) -> Result<String> {
-    let empty = Vec::new();
-    let images = action_context
-        .images(user)
-        .map(super::images::identity)
-        .collect::<Result<Vec<_>>>()?;
-    // A new Task can deliberately repeat the prompt. The parent's transport
-    // request ID, cursor position and line counts can all change on retry.
-    let focused = break_messages::ide_state(user)
-        .and_then(|ide| ide.visible_files.first())
-        .map(break_messages::ide_file_path)
-        .filter(|path| !path.trim().is_empty())
-        .map(client_path::comparison_key);
-    let mut identity = serde_json::to_vec(&(
-        state.map_or(&empty, |state| &state.root_prompt_messages_json),
-        state.map_or(&empty, |state| &state.turns),
-        state.and_then(|state| state.summary.as_ref()),
-        hooks::append(
-            user.replay_text().to_owned(),
-            &user.hook_additional_contexts,
-        ),
-        &action_context.text,
-        selection,
-        images,
-        focused,
-        crate::cursor::tools::runtime::subagent_key(role),
-        user.replay_thread(),
-        scope,
-    ))?;
-    // Keep these independent of the text and each other. Empty metadata
-    // must not change the identity of an ordinary retry.
-    let fork = user.replay_fork();
-    let sender = user
-        .external_sender()
-        .map(|s| (s.kind, &s.id, &s.display_name));
-    let appended = input_ids::trailing_messages(trailing)
-        .map(|m| BlobId::digest(&m.encode_to_vec()).to_base64())
-        .collect::<Vec<_>>();
-    if fork.is_some() || sender.is_some() || !appended.is_empty() {
-        serde_json::to_writer(&mut identity, &(fork, sender, appended))?;
-    }
-    // Delegated prompts can have no structured sender. Match the transport's
-    // replay check so another agent's identical instruction survives a restart.
-    let agent = user.sent_by_agent_id.as_deref().unwrap_or_default();
-    let prompt = user.prompt_reference_id.as_deref().unwrap_or_default();
-    let simulated = user.is_simulated_msg.unwrap_or_default();
-    if !agent.is_empty() || !prompt.is_empty() || simulated {
-        serde_json::to_writer(&mut identity, &(agent, prompt, simulated))?;
-    }
-    // Distinct unconfirmed bubbles can render identically. Use their IDs in
-    // both the initial input anchor and the live retry identity.
-    if !action_context.note_ids.is_empty() {
-        serde_json::to_writer(&mut identity, &action_context.note_ids)?;
-    }
-    Ok(format!(
-        "subagent-input:{}",
-        BlobId::digest(&identity).to_base64()
-    ))
-}
-
 fn decode_pending_assistant(
     request: &pb::AgentRunRequest,
 ) -> Result<Option<crate::model::RecoveredToolRound>> {
@@ -1565,7 +1515,7 @@ fn exec_context(
         terminals_folder: String::new(),
         workspace_paths: Vec::new(),
         admin_command_denylist: Vec::new(),
-        mcp_routes: context::meta_mcp_routes(request_context),
+        mcp_routes: context::meta_mcp_routes(request_context).into(),
     }
 }
 

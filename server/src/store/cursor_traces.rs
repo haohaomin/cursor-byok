@@ -107,16 +107,21 @@ impl Store {
             &metadata_json,
         )
         .await?;
-        // The first Run owns the summary even if a later turn on the same
-        // transport supplies different options, or the user clears details.
+        // Prewarm may select a different model. Keep rejected uploads as
+        // artifacts, but take the model and options from the same first Run.
         if source == "cursor_client"
-            && matches!(artifact_type, "bidi_request" | "run_request")
+            && (artifact_type == "run_request"
+                || (artifact_type == "bidi_request" && metadata["accepted"] == true))
             && metadata["message_type"] == "run_request"
         {
             sqlx::query(
-                "UPDATE cursor_run_traces SET duplex = ?, reasoning_effort = ?, fast = ?
+                "UPDATE cursor_run_traces
+                 SET conversation_id = COALESCE(conversation_id, ?),
+                     model_id = COALESCE(?, model_id), duplex = ?, reasoning_effort = ?, fast = ?
                  WHERE request_id = ? AND duplex IS NULL",
             )
+            .bind(metadata["conversation_id"].as_str())
+            .bind(metadata["model_id"].as_str())
             .bind(metadata["duplex"] == true)
             .bind(metadata["reasoning_effort"].as_str())
             .bind(metadata["fast"].as_bool())

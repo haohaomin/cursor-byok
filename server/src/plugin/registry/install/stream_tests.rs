@@ -147,11 +147,13 @@ export default defineProviderPlugin({ providers: [{
       const finish_reason = "FINISH";
       yield "data: " + JSON.stringify({ choices: [{ delta: {}, finish_reason }] });
       yield "";
-      if (finish_reason !== "stop") {
+      if (finish_reason !== "stop" && finish_reason !== "tool_calls") {
         yield 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}';
         yield "";
       }
-      yield 'data: {"choices":[],"usage":{"total_tokens":9}}';
+      yield finish_reason === "tool_calls"
+        ? 'data: {"choices":[{"index":0,"delta":{},"finish_reason":null}],"usage":{"total_tokens":18}}'
+        : 'data: {"choices":[],"usage":{"total_tokens":9}}';
       yield "";
       yield "data: [DONE]";
     }
@@ -206,6 +208,16 @@ async fn chat_plugin_tool_errors_do_not_retry_or_revive_filtered_or_truncated_ca
 
 #[tokio::test]
 #[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn chat_plugin_accepts_an_empty_choice_on_the_tool_usage_trailer() {
+    let cycle = chat_tool_cycle("tool_calls", "Task").await.unwrap();
+    assert_eq!(cycle.finish_reason, crate::provider::FinishReason::ToolUse);
+    assert_eq!(cycle.calls.len(), 1);
+    assert_eq!(cycle.calls[0].name, "Task");
+    assert_eq!(cycle.usage.unwrap().total_tokens, Some(18));
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
 async fn chat_plugin_tool_followed_by_stop_reaches_the_host_model_cycle() {
     let cycle = chat_tool_cycle("stop", "Task").await.unwrap();
     assert_eq!(cycle.finish_reason, crate::provider::FinishReason::ToolUse);
@@ -217,6 +229,40 @@ async fn chat_plugin_tool_followed_by_stop_reaches_the_host_model_cycle() {
     let replay = cycle.replay_state.unwrap();
     assert_eq!(replay.provider_kind, "openai_chat");
     assert_eq!(replay.value, json!({"reasoning_content": ""}));
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn chat_plugin_blank_finish_waits_for_stop_and_error_preserves_usage() {
+    // The fixture follows a blank finish with an explicit stop.
+    let cycle = chat_tool_cycle("", "Task").await.unwrap();
+    assert_eq!(cycle.finish_reason, crate::provider::FinishReason::ToolUse);
+    assert_eq!(cycle.calls.len(), 1);
+    assert_eq!(cycle.usage.unwrap().total_tokens, Some(9));
+
+    let event = json!({"choices":[{"delta":{"content":"failed frame"},"finish_reason":"error"}],
+                       "usage":{"total_tokens":7}});
+    let failure = sdk_stream_failure("chat", event).await;
+    assert!(failure.partial_text.is_empty());
+    assert_eq!(failure.usage.unwrap().total_tokens, Some(7));
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn chat_plugin_keeps_the_structured_choice_error_code() {
+    use crate::{provider::failure::FailureKind, run::RunFailure};
+    for code in ["rate_limit", "content_filter"] {
+        let event = json!({"choices":[{"finish_reason":"error",
+            "error":{"code":code,"message":"prompt is too long"}}]});
+        let failure = sdk_stream_failure("chat", event).await;
+        assert_eq!(failure.retryable, code == "rate_limit");
+        match code {
+            "rate_limit" => assert!(
+                matches!(failure.failure, RunFailure::Upstream(e) if e.kind == FailureKind::RateLimit)
+            ),
+            _ => assert!(matches!(failure.failure, RunFailure::ProviderRefusal(_))),
+        }
+    }
 }
 
 async fn sdk_stream_failure(

@@ -619,15 +619,30 @@ async fn interleaved_stdout_and_stderr_keep_event_order_on_terminal_cards() {
     }
 }
 
+// 16,324 bytes put just a few bytes of the JSON on either side of the
+// 32 KiB preview's truncation notice. Also exercise a fully hidden stream.
+fn shell_log_cases() -> impl Iterator<Item = (bool, String, String)> {
+    [false, true].into_iter().flat_map(|failed| {
+        let head = format!("BEGIN{}", "前🙂".repeat(5200));
+        let tail = format!("{}END", "后🙂".repeat(5200));
+        [
+            (format!("BEGIN{}", "x".repeat(16319)), tail.clone()),
+            (head.clone(), format!("{}END", "y".repeat(16321))),
+            (head, tail),
+        ]
+        .map(|(head, tail)| (failed, head, tail))
+    })
+}
+
 #[tokio::test]
 async fn a_short_shell_stream_between_long_logs_survives_in_the_card_and_history() {
     let json = r#"[{"body":"中文诊断🙂"}]"#;
-    for failure in [false, true] {
+    for (failure, head, tail) in shell_log_cases() {
         let mut session = Session::new().await;
         for (stdout, data) in [
-            (failure, format!("BEGIN{}", "前🙂".repeat(5200))),
+            (failure, head),
             (!failure, json.to_string()),
-            (failure, format!("{}END", "后🙂".repeat(5200))),
+            (failure, tail),
         ] {
             session
                 .event(if stdout {
@@ -660,6 +675,8 @@ async fn a_short_shell_stream_between_long_logs_survives_in_the_card_and_history
         assert!(combined.starts_with("BEGIN") && combined.ends_with("END"));
         assert!(combined.len() <= 32 * 1024);
         assert_eq!(combined.matches(json).count(), 1);
+        assert_eq!(combined.matches("[{").count(), 1);
+        assert_eq!(combined.matches("}]").count(), 1);
     }
 }
 
@@ -720,9 +737,7 @@ async fn repeated_combined_receipt_preserves_json_split_by_a_progress_event() {
 #[tokio::test]
 async fn direct_shell_card_keeps_only_diagnostics_in_the_combined_reply() {
     let diagnostic = r#"[{"body":"中文诊断🙂"}]"#;
-    let head = format!("BEGIN{}", "前🙂".repeat(3200));
-    let tail = format!("{}END", "后🙂".repeat(3200));
-    for failed in [false, true] {
+    for (failed, head, tail) in shell_log_cases() {
         for included in [true, false] {
             let mut session = Session::new().await;
             let middle = if included { diagnostic } else { "" };

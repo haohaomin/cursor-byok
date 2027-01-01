@@ -6,6 +6,8 @@ enum Reply {
     Context,
     Staged,
     FinishWhileLoading,
+    FollowWhileLoading,
+    UserWhileLoading,
     FinishWithShell,
     ReplaceAfterQueue,
     ReplaceWhileLoading,
@@ -31,6 +33,16 @@ async fn replacement_during_context_hydration_ignores_the_old_response() {
 #[tokio::test]
 async fn a_run_finishing_during_context_hydration_continues_with_the_accepted_input() {
     exercise(Reply::FinishWhileLoading).await;
+}
+
+#[tokio::test]
+async fn ordinary_followup_cannot_replace_an_injection_loading_its_context() {
+    exercise(Reply::FollowWhileLoading).await;
+}
+
+#[tokio::test]
+async fn ordinary_followup_cannot_replace_a_user_loading_its_context() {
+    exercise(Reply::UserWhileLoading).await;
 }
 
 #[tokio::test]
@@ -166,20 +178,22 @@ async fn live_actor_reports_explicit_empty_context_close_instead_of_timing_out()
 async fn exercise(reply: Reply) {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();
-    let finish = if matches!(reply, Reply::FinishWhileLoading | Reply::FinishWithShell) {
-        Some(provider.push_gated(vec![
-            ModelEvent::Start {
-                model_call_id: "first-finished".into(),
-            },
-            ModelEvent::TextStart,
-            ModelEvent::TextDelta("finished while context loads".into()),
-            ModelEvent::TextEnd,
-            ModelEvent::Done(FinishReason::Stop),
-        ]))
-    } else {
-        provider.push_pending();
-        None
-    };
+    let two_inputs = matches!(reply, Reply::FollowWhileLoading | Reply::UserWhileLoading);
+    let finish =
+        if two_inputs || matches!(reply, Reply::FinishWhileLoading | Reply::FinishWithShell) {
+            Some(provider.push_gated(vec![
+                ModelEvent::Start {
+                    model_call_id: "first-finished".into(),
+                },
+                ModelEvent::TextStart,
+                ModelEvent::TextDelta("finished while context loads".into()),
+                ModelEvent::TextEnd,
+                ModelEvent::Done(FinishReason::Stop),
+            ]))
+        } else {
+            provider.push_pending();
+            None
+        };
     if matches!(reply, Reply::FinishWithShell) {
         provider.push(vec![
             ModelEvent::Start {
@@ -226,7 +240,12 @@ async fn exercise(reply: Reply) {
     if matches!(reply, Reply::InvalidLength) {
         store.put_blob(&rules, &[]).await.unwrap();
     }
-    let mut followup = action("hydrate", Some(snapshot("SESSION_B")), true, true);
+    let mut followup = action(
+        "hydrate",
+        Some(snapshot("SESSION_B")),
+        !matches!(reply, Reply::UserWhileLoading),
+        true,
+    );
     let parts = followup.request_context_parts.as_mut().unwrap();
     parts.rules_blob_id = id.as_bytes().to_vec();
     parts.rules_byte_length = rules.len() as u32 + u32::from(matches!(reply, Reply::InvalidLength));
@@ -277,7 +296,8 @@ async fn exercise(reply: Reply) {
     .await;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let mut context_requests = 0;
-    let mut delivered = 0;
+    let mut receipts = Vec::new();
+    let mut turn_ends = Vec::new();
     let mut rejected = 0;
     let mut abandoned_context = None;
     let mut shell_requests = 0;
@@ -385,6 +405,8 @@ async fn exercise(reply: Reply) {
                     Reply::Staged => panic!("client already staged the rule for this message"),
                     Reply::Context
                     | Reply::FinishWhileLoading
+                    | Reply::FollowWhileLoading
+                    | Reply::UserWhileLoading
                     | Reply::FinishWithShell
                     | Reply::ReplaceAfterQueue
                     | Reply::ReplaceWhileLoading => {
@@ -417,7 +439,19 @@ async fn exercise(reply: Reply) {
                                 tokio::task::yield_now().await;
                             }
                         }
-                        if matches!(reply, Reply::FinishWhileLoading) {
+                        if two_inputs {
+                            // A fresh action and its retransmission both arrive
+                            // before the first action receives its context.
+                            let last = action("last", Some(snapshot("SESSION_C")), false, false);
+                            for message in [last.clone(), last] {
+                                send(
+                                    &handle,
+                                    &mut seqno,
+                                    pb::agent_client_message::Message::ConversationAction(message),
+                                )
+                                .await;
+                            }
+                        } else if matches!(reply, Reply::FinishWhileLoading) {
                             // A retransmission arriving after finalization must
                             // share the outcome of its already-loading input.
                             send(
@@ -510,6 +544,12 @@ async fn exercise(reply: Reply) {
                 .await;
             }
             Some(pb::agent_server_message::Message::InteractionUpdate(update)) => {
+                if matches!(
+                    update.message,
+                    Some(pb::interaction_update::Message::TurnEnded(_))
+                ) {
+                    turn_ends.push(receipts.len());
+                }
                 if let Some(pb::interaction_update::Message::ContextInjectionState(update)) =
                     update.message
                 {
@@ -541,17 +581,25 @@ async fn exercise(reply: Reply) {
                         state,
                         Some(pb::context_injection_state::State::Delivered(_))
                     ) {
-                        delivered += 1;
+                        receipts.push(update.injection_id);
                         let history = store
                             .load_current_messages(&ConversationId::new("user-hooks"))
                             .await
                             .unwrap();
-                        assert!(history
-                            .iter()
-                            .any(|m| m.message_id == "request-context:inject-context:hydrate"));
-                        assert!(history.iter().any(
-                            |m| m.runtime_event_id.as_deref() == Some("inject-context:hydrate")
-                        ));
+                        let mut saved = history.iter();
+                        for id in &receipts {
+                            let event = if id == "hydrate" {
+                                "inject-context:hydrate"
+                            } else {
+                                id
+                            };
+                            let context = format!("request-context:{event}");
+                            assert!(saved.any(|m| m.message_id == context), "{context}");
+                            assert!(
+                                saved.any(|m| m.runtime_event_id.as_deref() == Some(event)),
+                                "{event}"
+                            );
+                        }
                     }
                 }
             }
@@ -560,11 +608,37 @@ async fn exercise(reply: Reply) {
     };
     registry.shutdown().await;
     let requests = provider.requests();
+    let delivered = receipts.len();
     assert_eq!(
         rejected, 0,
         "a retry of accepted input must not be rejected during finalization"
     );
     match reply {
+        Reply::FollowWhileLoading | Reply::UserWhileLoading => {
+            assert!(terminal.get("error").is_none(), "{terminal}");
+            assert_eq!(context_requests, 1);
+            assert_eq!(requests.len(), 2);
+            let history = serde_json::to_string(&requests[1].history).unwrap();
+            let mut remaining = history.as_str();
+            for marker in [
+                "finished while context loads",
+                "SESSION_B",
+                "steer-hydrate",
+                "SESSION_C",
+                "steer-last",
+            ] {
+                assert_eq!(history.matches(marker).count(), 1, "{marker}");
+                remaining = remaining.split_once(marker).expect("input order").1;
+            }
+            assert!(requests[1].history.starts_with(&requests[0].history));
+            let first = if matches!(reply, Reply::UserWhileLoading) {
+                "user-message:hydrate"
+            } else {
+                "hydrate"
+            };
+            assert_eq!(receipts, [first, "user-message:last"]);
+            assert_eq!(turn_ends, [2]);
+        }
         Reply::Context | Reply::Staged | Reply::FinishWhileLoading => {
             assert!(terminal.get("error").is_none(), "{terminal}");
             assert_eq!(
@@ -572,6 +646,7 @@ async fn exercise(reply: Reply) {
                 usize::from(!matches!(reply, Reply::Staged))
             );
             assert_eq!(delivered, 1);
+            assert_eq!(turn_ends, [1]);
             assert_eq!(requests.len(), 2);
             let body = text(contexts(&requests[1]).last().unwrap());
             assert!(body.contains("SESSION_B") && body.contains("HYDRATED_STATIC_RULE"));

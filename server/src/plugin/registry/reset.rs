@@ -54,11 +54,7 @@ impl PluginRegistry {
             let _data = self.inner.state.lock_data().await;
             let status = self.inner.runtime.uninstall().await?;
             // Only plugin-owned files live here; ordinary models and history stay in SQLite.
-            match tokio::fs::remove_dir_all(&self.inner.root).await {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            }
+            crate::plugin::installation::remove_directory(&self.inner.root).await?;
             Ok(status)
         }
         .await;
@@ -207,6 +203,58 @@ mod tests {
             .exists());
         assert!(!registry.inner.root.join("data").exists());
         assert!(registry.begin_operation().is_ok());
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn reset_waits_for_brief_windows_file_readers() {
+        use std::os::windows::fs::OpenOptionsExt;
+        for relative in ["runtime/held.bin", "held.bin"] {
+            let (directory, registry) = setup().await;
+            let path = registry.inner.root.join(relative);
+            std::fs::write(&path, b"fixture").unwrap();
+            let reader = std::fs::File::options()
+                .read(true)
+                .share_mode(0)
+                .open(path)
+                .unwrap();
+            let cancellation = registry.cancellation();
+            let (result, busy) = tokio::join!(registry.reset(), async {
+                cancellation.cancelled().await;
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                let busy = registry.begin_operation().is_err();
+                drop(reader);
+                busy
+            });
+            result.unwrap();
+            assert!(busy, "new operations admitted before the reader closed");
+            assert!(!registry.inner.root.exists());
+            assert!(directory.path().join("test.db").exists());
+            assert!(registry.begin_operation().is_ok());
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn reset_reports_a_persistent_windows_sharing_violation_and_can_retry() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (_directory, registry) = setup().await;
+        let path = registry.inner.root.join("held.bin");
+        std::fs::write(&path, b"fixture").unwrap();
+        let reader = std::fs::File::options()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        let error = tokio::time::timeout(Duration::from_secs(6), registry.reset())
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert!(matches!(error, Error::Io(e) if e.raw_os_error() == Some(32)));
+        assert!(path.exists());
+        drop(reader);
+        registry.reset().await.unwrap();
+        assert!(!registry.inner.root.exists());
     }
 
     #[tokio::test]

@@ -1,12 +1,13 @@
 //! Runtime ownership for one logical model call, including its outer retries.
+use crate::network::ConnectionAttempt;
 use parking_lot::Mutex;
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc};
 
 #[derive(Debug, Default)]
 pub struct ModelCallState {
     pub run: Arc<super::ModelRunState>,
     pub(crate) auxiliary: bool,
-    pub(crate) connect_timeout: Option<Duration>,
+    pub(crate) connection: Option<Arc<ConnectionAttempt>>,
     pub(crate) resource: Arc<Mutex<Option<ResourceBinding>>>,
     pub(crate) alias_attempt: Option<super::ModelAliasCall>,
     pub(crate) alias_attempt_count: std::sync::atomic::AtomicU32,
@@ -18,7 +19,7 @@ impl ModelCallState {
         Self {
             run,
             auxiliary: false,
-            connect_timeout: None,
+            connection: None,
             resource: Arc::default(),
             alias_attempt: None,
             alias_attempt_count: Default::default(),
@@ -26,10 +27,14 @@ impl ModelCallState {
         }
     }
 
-    pub(crate) fn with_alias_attempt(&self, attempt: super::ModelAliasCall) -> Arc<Self> {
+    pub(crate) fn with_alias_attempt(
+        &self,
+        attempt: super::ModelAliasCall,
+        connection: Arc<ConnectionAttempt>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             resource: self.resource.clone(),
-            connect_timeout: self.connect_timeout,
+            connection: Some(connection),
             auxiliary: self.auxiliary,
             alias_attempt: Some(attempt),
             ..Self::for_run(self.run.clone())
@@ -45,16 +50,11 @@ impl ModelCallState {
 
     /// Account selection belongs to a candidate's logical call. A fallback to
     /// another plugin must never inherit the previous plugin's resource scope.
-    pub fn candidate(&self, target_id: &str, connect_timeout: Duration) -> Arc<Self> {
+    pub fn candidate(&self, target_id: &str) -> Arc<Self> {
         self.candidates
             .lock()
             .entry(target_id.to_owned())
-            .or_insert_with(|| {
-                Arc::new(Self {
-                    connect_timeout: Some(connect_timeout),
-                    ..Self::for_run(self.run.clone())
-                })
-            })
+            .or_insert_with(|| Arc::new(Self::for_run(self.run.clone())))
             .clone()
     }
 }

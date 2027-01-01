@@ -124,7 +124,7 @@ export type ProviderResult =
     /** Original Retry-After header (delta seconds or HTTP date). */
     retryAfter?: string;
     /** Preserve host transport classification without parsing message text. */
-    networkError?: boolean;
+    networkError?: NetworkError["stage"];
     /** The provider declined this turn. Retrying cannot complete its tool calls. */
     refusal?: boolean;
   };
@@ -187,12 +187,46 @@ export async function* streamPayloads(
   if (data.length > 0) yield data.join("\n");
 }
 
+/** Omitted fields and null placeholders in a delta carry no new identity. */
+export function openAiToolIdentity(field: string, value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value !== "string") throw new Error(`OpenAI tool ${field} must be a string`);
+  return value;
+}
+
+/** Missing fields carry no new arguments. Malformed fields invalidate the whole call. */
+export function openAiToolArguments(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== "string") throw new Error("OpenAI tool arguments must be a JSON string");
+  return value;
+}
+
+/** Parse Retry-After as seconds or an HTTP date and reject invalid dates and mismatched weekdays. */
+export function retryAfterDelayMs(header: string | undefined, nowMs = Date.now()): number | null {
+  const value = header?.trim();
+  if (!value) return null;
+  if (/^\d+$/.test(value)) return Number(value) * 1_000;
+  const normalized = value.replace(
+    /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2} GMT)$/,
+    (_, weekday, day, month, shortYear, clock) => {
+      const year = Number(shortYear);
+      return `${weekday.slice(0, 3)}, ${day} ${month} ${year < 70 ? 2000 + year : 1900 + year} ${clock}`;
+    },
+  ).replace(
+    /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) {1,2}(\d{1,2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/,
+    (_, weekday, month, day, clock, year) => `${weekday}, ${day.padStart(2, "0")} ${month} ${year} ${clock} GMT`,
+  ).replace(/ [+-]0000$/, " GMT");
+  const comparison = normalized.replace(/:60 GMT$/, ":59 GMT");
+  const timestamp = Date.parse(comparison);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toUTCString() !== comparison) return null;
+  const leapSecond = comparison === normalized ? 0 : 1_000;
+  return Math.max(0, timestamp + leapSecond - nowMs);
+}
+
 /** Extract only the error. A failed Responses envelope may contain the whole conversation. */
 export function streamError(label: string, event: Record<string, unknown>): Error | null {
   const failed = event.type === "response.failed";
-  const response = typeof event.type === "string" && event.type.startsWith("response.")
-    ? event.response as Record<string, unknown> | undefined
-    : undefined;
+  const response = typeof event.type === "string" && event.type.startsWith("response.") ? event.response as Record<string, unknown> | undefined : undefined;
   const raw = event.error ?? response?.error;
   if (!failed && event.type !== "error" && raw == null) return null;
   const detail = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
@@ -209,7 +243,7 @@ export function requestError(error: unknown): Extract<ProviderResult, { status: 
     return { status: "request-error", message: error.message, httpStatus: error.status, streamCode: error.code, streamType: error.category };
   }
   if (error instanceof ProviderRefusal) return { status: "request-error", message: error.message, refusal: true };
-  return { status: "request-error", message: error instanceof Error ? error.message : String(error), networkError: error instanceof NetworkError };
+  return { status: "request-error", message: error instanceof Error ? error.message : String(error), networkError: error instanceof NetworkError ? error.stage : undefined };
 }
 
 export type ProviderSupport = {

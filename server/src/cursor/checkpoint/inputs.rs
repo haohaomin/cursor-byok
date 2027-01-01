@@ -48,20 +48,10 @@ impl SavedInputs {
                 .await?
                 .map(|c| c.current_checkpoint_id)
         };
-        let mut saved = match checkpoint {
+        Ok(match checkpoint {
             Some(id) => Self::from_history(&[], &store.branch_runtime_events(id).await?),
             None => Self::from_history(history, &[]),
-        };
-        if user.is_empty() && history.is_empty() {
-            // Without a client snapshot an idless child can be retrying any
-            // input on the local branch. Keep its notes until the instruction
-            // identifies its original base. Only standalone IDs are certain.
-            for id in saved.prepended.drain() {
-                saved.users.remove(&id);
-                saved.injected_users.remove(&id);
-            }
-        }
-        Ok(saved)
+        })
     }
 
     pub(crate) fn from_history(

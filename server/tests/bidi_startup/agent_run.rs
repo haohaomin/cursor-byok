@@ -421,6 +421,7 @@ async fn split_upload_without_run_sse_releases_its_id_but_a_live_stream_keeps_it
 
 async fn exercise_turns(next: Option<&str>, warm: bool) {
     let (_dir, registry, provider, app) = setup().await;
+    registry.store().set_detailed_logging(true).await.unwrap();
     provider.push(vec![
         ModelEvent::Start {
             model_call_id: "direct".into(),
@@ -453,6 +454,7 @@ async fn exercise_turns(next: Option<&str>, warm: bool) {
     })
     .unwrap()
     .to_vec();
+    let run_offset = wire.len();
     wire.push(1);
     wire.extend_from_slice(&(gzip.len() as u32).to_be_bytes());
     wire.extend(gzip);
@@ -462,9 +464,12 @@ async fn exercise_turns(next: Option<&str>, warm: bool) {
         }
     };
     if warm {
-        tx.send(connect::encode_message(&prewarm(LOCAL, "official-model")).unwrap())
-            .await
-            .unwrap();
+        tx.send(
+            connect::encode_message(&prewarm("plugin:test/provider/warm", "official-model"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     } else {
         send_run().await;
     }
@@ -546,6 +551,23 @@ async fn exercise_turns(next: Option<&str>, warm: bool) {
     );
     assert_eq!(turns, 1 + usize::from(second));
     assert_eq!(provider.requests().len(), turns);
+    let trace = finished_trace(&registry, "duplex").await;
+    assert!(trace.duplex, "local Run misidentified as RunSSE");
+    assert_eq!(trace.route, "local_byok");
+    assert_eq!(trace.model_id.as_deref(), Some(LOCAL));
+    assert_eq!(trace.request_bytes, (wire.len() - run_offset) as i64);
+    let artifacts = registry
+        .store()
+        .cursor_trace_artifacts("duplex")
+        .await
+        .unwrap();
+    let mut requests = artifacts
+        .iter()
+        .filter(|a| a.artifact_type == "run_request");
+    let first = requests.next().unwrap();
+    assert_eq!(first.data, wire[run_offset..]);
+    assert_eq!(first.metadata["duplex"], true);
+    assert!(requests.next().is_none());
     registry.shutdown().await;
 }
 

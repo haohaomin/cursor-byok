@@ -101,6 +101,10 @@ Cursor 更新后如果连接失效，重新检查应用内的 Cursor 配置并�
 
 服务器地址支持基础地址或完整请求 URL；模型 ID 必须使用 API 接受的标识，显示名称只影响 Cursor 中的名称。上下文窗口、最大输出、自定义 Headers 和额外参数均按服务商文档填写；Headers 和额外参数使用 JSON 对象。
 
+模型编辑器也提供 [BigModel API、Z.AI API、Gemini Flash Lite、Cline API 和 SenseNova 预设](docs/history/issues/2027-01-01-issue637-check.md)。请选择密钥对应的平台和产品。切换预设会替换请求头，请在保存前核对地址和模型。预设不代表账号有可用额度。
+
+使用 MiniMax 时，按密钥所属平台选择 [MiniMax CN](https://platform.minimax.cn/docs/guides/text-generation) 或 [MiniMax Global](https://platform.minimax.io/docs/guides/text-generation)。预设默认填入 `MiniMax-M4`。同一地区切换 OpenAI 和 Anthropic 会保留草稿密钥，改选另一地区需要重新填写。已有模型的地址不会自动更改。此入口使用平台密钥，未接入 MiniMax Code 的签到或设备码登录。
+
 每个模型可选配[自定义系统提示词](docs/model-system-prompts.md)，放在内置指令之前或之后。默认关闭；新任务读取最新配置，运行中的任务保持原有配置。
 
 从 v1.2.50 起可在系统设置中[编辑 Cursor 模式提示词](docs/cursor-prompts.md)，支持公共前缀与七种模式完整覆盖，默认关闭。
@@ -131,7 +135,9 @@ Cursor 更新后如果连接失效，重新检查应用内的 Cursor 配置并�
 2. 安装本仓库的版本，保留原数据目录，避免使用会清理应用数据的卸载选项。
 3. 以同一个系统用户启动，检查模型、设置、记录和 Cursor 接入状态。同一份数据库只运行一个实例。
 
-停止应用后再备份整个目录，避免遗漏 SQLite WAL 数据。备份可能包含 API Key、插件凭据与 CA 私钥，请妥善保管。回退时应配合升级前的备份恢复；更旧的数据格式是否兼容需单独确认。
+停止应用后再备份整个目录，避免遗漏 SQLite WAL 数据。备份可能包含 API Key、插件凭据与 CA 私钥，请妥善保管。
+
+**首次运行包含 [0034 会话清理索引](server/migrations/0034_conversation_cleanup_indexes.sql) 的版本前，请先备份。** 新版会自动建立三个索引。只支持到 0033 的旧程序无法打开升级后的数据库。若需回退，请在退出应用后恢复升级前的完整备份。
 
 <details>
 <summary>数据目录包含什么</summary>
@@ -162,10 +168,37 @@ python3 support/storage_usage.py "~/.cursor-byok-v3/cursor-byok.db"
 | --- | --- |
 | `database`、`free_pages`、`wal_file` | 数据库逻辑大小已包含可复用空闲页。WAL 文件单列，同一页可能有多个版本。 |
 | `llm_call_requests`、`llm_call_response_chunks` | 在设置里关闭「详细模式」可减少新记录。已有记录需单独清理。 |
-| `blobs`、`messages`、`cursor_tool_completions` | 包含会话恢复数据。`blobs` 也可能含追踪附件，不能把整表算作可清理空间。 |
+| `trace_only_blob_data` | `blobs` 中仅供追踪使用且没有其他数据块引用关系的内容字节数。重复附件只计一次。该值已包含在主库逻辑大小中，不能直接用它预测清理后文件会缩小多少。 |
+| `blobs`、`messages`、`cursor_tool_completions` | 包含会话恢复数据。请用上面的单独统计判断追踪附件的占比。 |
 | `repository_files`、`repository_indexes` | 属于代码索引，清理统计数据会保留这些内容。 |
 
 「设置 → 存储管理 → 清理存储空间」中的两种操作都会删除请求与响应详情、追踪附件和生图原图副本。选择「清理全部统计数据」还会删除调用汇总和追踪记录。清理无法撤销。
+
+如果占用主要来自会话和检查点，可在「设置 → 存储管理 → 预览会话清理」查看数量和内容大小。**确认后会永久删除全部 BYOK 本地会话、分支、检查点、工具记录和图片副本**，旧会话可能无法续接或回滚。需要保留历史时，先退出应用并[备份数据目录](#升级与数据保留)。有任务运行或预览后数据发生变化时，请结束任务并重新预览。
+
+异常退出后可先重启并尝试续问。启动时不会自动删除会话。若所有任务都已结束，重新预览后仍提示占用，请关闭其他使用该数据库的程序，重启 BYOK 后再预览。
+
+会话清理保留模型、设置、索引、统计和追踪数据。删除运行记录后，旧调用无法再通过它关联本地会话与追踪详情。Cursor 客户端保存的历史不受影响。实际释放量取决于共享内容、索引和空闲页，详见[清理范围和验证](docs/history/issues/2027-01-01-issue635-fix.md)。
+
+### 排查对话连接耗时
+
+如果模型测试成功，对话却一直重连，可在「设置 → 调用观测」短暂开启「详细模式」，用不含私有信息的输入复现一次，然后关闭。详细模式会在本机保存完整请求和流响应。打开对应调用详情的「Cursor 追踪」，复制顶部的 Request ID。在仓库根目录运行[只读报告](support/request_timing.py)，把最后一个参数替换为该 ID。
+
+```sh
+python3 support/request_timing.py "~/.cursor-byok-v3/cursor-byok.db" "请求 ID"
+```
+
+报告按请求汇总，长连接可能包含多轮。请使用实际数据目录。工具只查询已有记录，找不到追踪时以非零状态退出，无法补录之前的操作。
+
+| 字段 | 含义 |
+| --- | --- |
+| `received_at_ms` | BYOK 开始追踪的 Unix 毫秒时间。其余时间均为相对这一刻的毫秒数。 |
+| `duplex`、`first_response_ms` | 1 表示双向 Run，0 表示 RunSSE，空值表示未知。首次响应表示连接开始响应，可能早于模型调用。 |
+| `finished_ms` | 相对于收到请求的结束时间。异常退出后由会话清理封存的追踪无法确定真实耗时，此字段和 `calls` 均为 `null`。 |
+| `inputs` | 客户端请求附件的数量和首次、末次入库时间。写入是异步的，无法据此确定网络到达时刻。清理详情后可能为空。 |
+| `calls` | 依次列出可关联的本地模型调用，包括开始、响应头、首个有效响应、首段文字和结束时间。官方请求或会话归属冲突时为 `null`。缺少记录时仍可能发过请求。 |
+
+反馈时请先核对时间范围，再提供报告和客户端版本。无需发送数据库、请求 ID、密钥、完整追踪或对话正文。
 
 ## 本地代码索引
 
@@ -194,8 +227,11 @@ SEMBLE_MODEL_DIR=/opt/models/code-search cursor-server
 | 现象 | 建议检查 |
 | --- | --- |
 | Cursor 找不到配置的模型 | 确认模型和本地接入已启用，完全重启 Cursor，并新建对话。 |
-| 按 Cmd+K 后跳到 Agent | Cursor 3.34.8 的 macOS 编辑器已将选区交给 Agent。先核对输入框里的文件和行号，再输入修改要求。终端中可以选中输出并要求 Agent 只建议命令，确认后再自行执行。[本机验证范围](docs/issues.md#剩余问题复测) |
+| 按 Cmd+K 后跳到 Agent | macOS 上的 Cursor 3.34.8 按键和 [3.37.9 的旧编辑命令](docs/history/issues/2027-01-01-issue415-check.md#经典窗口的快捷编辑与终端)都会把选区交给 Agent。先核对输入框里的文件和行号，再输入修改要求。终端中可以选中输出并要求 Agent 只建议命令，确认后再自行执行。[本机验证范围](docs/issues.md#剩余问题复测) |
 | 模型测试成功，但 Agent 工具失败 | 核对所选协议的流式工具调用支持，查看调用记录中的具体错误。 |
+| LM Studio 测试成功，Ask 却报 `tools.18` | 这是当次请求的第 19 个工具，名称可能随版本和 MCP 配置改变。按报错中的工具名或当次列表检查参数声明，尤其是缺失的 `properties` 和值为 `null` 的 `required`。见[真实服务对照](docs/history/issues/2027-01-01-issue482-fix.md#真实-lm-studio-的工具校验)。 |
+| Responses 报 `final tool arguments do not match streamed arguments` | 按调用 ID 对照参数分片与结束帧。当前源码可处理[字符串外的排版空白差异](docs/history/issues/2027-01-01-issue126-fix.md#真实模型的参数分片)。若参数内容发生变化，先核对执行记录，避免重复写入。 |
+| 对话没有输出或反复重连 | 用[只读时间报告](#排查对话连接耗时)对照连接响应和模型首段文字。没有追踪时记录客户端版本、时间、窗口类型和错误提示。 |
 | 401 / 403 | 核对密钥、接口地址、模型权限或插件登录状态。 |
 | 429 / 配额不足 | 查看服务商额度与限速，等待恢复或切换模型通道。 |
 | 后台命令结束后，对话没有继续 | 该问题仍有待验收的边界。可要求 Agent 读取已有终端输出并继续，避免重跑命令；进度见[维护状态](docs/maintenance-status.md)。 |

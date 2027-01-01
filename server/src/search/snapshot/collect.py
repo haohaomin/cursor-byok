@@ -76,7 +76,10 @@ def collect(root):
             return inherited
         if is_link(marker) or not (stat.S_ISREG(marker.st_mode) or stat.S_ISDIR(marker.st_mode)):
             raise ValueError("Git metadata marker is not a physical file or directory")
-        checks.append((absolute, ".git", stamp(marker)))
+        # Git status can create index.lock between pages. Track the directory
+        # identity and the per-path check-ignore results, not index churn.
+        identity = (marker.st_dev, marker.st_ino) if stat.S_ISDIR(marker.st_mode) else stamp(marker)
+        checks.append((absolute, ".git", identity))
         return absolute
 
     inherited = None

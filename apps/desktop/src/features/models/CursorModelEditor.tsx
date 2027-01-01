@@ -147,7 +147,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
         anthropic_thinking_effort: type === "anthropic"
           ? (restored === undefined ? draft.model.anthropic_thinking_effort ?? "xhigh" : restored) : null,
       },
-      customHeadersText: endpoint?.customHeaders ? JSON.stringify(endpoint.customHeaders, null, 2) : draft.customHeadersText,
+      customHeadersText: endpoint ? JSON.stringify(endpoint.customHeaders ?? {}, null, 2) : draft.customHeadersText,
     });
   };
   const tokenLimitField = (field: CursorTokenLimitField, label: string, hint: string, placeholder: string) => {
@@ -209,12 +209,12 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
     const tokenLimitEdits = { ...draft.tokenLimitEdits };
     const presetLimits: Partial<Pick<ModelInput, CursorTokenLimitField>> = {};
     const outputField = draft.model.type === "openai" ? "max_completion_tokens" : "anthropic_max_tokens";
-    if (first?.context_window_tokens != null) {
+    // A null limit requests the model default. Do not reuse the previous
+    // provider's context window or output budget for this endpoint.
+    if (first) {
       presetLimits.context_window_tokens = first.context_window_tokens;
-      delete tokenLimitEdits.context_window_tokens;
-    }
-    if (first?.max_output_tokens != null) {
       presetLimits[outputField] = first.max_output_tokens;
+      delete tokenLimitEdits.context_window_tokens;
       delete tokenLimitEdits[outputField];
     }
     onChange({
@@ -233,7 +233,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
         tooltip_data: usePresetNote ? preset.name : draft.model.tooltip_data,
         ...presetLimits,
       },
-      customHeadersText: endpoint.customHeaders ? JSON.stringify(endpoint.customHeaders, null, 2) : draft.customHeadersText,
+      customHeadersText: JSON.stringify(endpoint.customHeaders ?? {}, null, 2),
     });
     rememberPreset(preset);
   };

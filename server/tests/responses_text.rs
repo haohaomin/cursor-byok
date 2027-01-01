@@ -19,6 +19,10 @@ async fn cycle(mut events: Vec<Value>, completed: bool) -> ModelCycleResult {
         .iter()
         .map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap()))
         .collect::<String>();
+    stream(sse).await
+}
+
+async fn stream(sse: String) -> ModelCycleResult {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let app = Router::new().route(
@@ -84,6 +88,18 @@ fn text_done(index: u64, content: u64, text: &str) -> Value {
 
 fn item_done(index: u64, texts: &[&str]) -> Value {
     json!({"type":"response.output_item.done","output_index":index,"item":{"type":"message","id":format!("msg_{index}"),"role":"assistant","content":texts.iter().map(|text|json!({"type":"output_text","text":text})).collect::<Vec<_>>()}})
+}
+
+#[tokio::test]
+async fn blank_data_between_text_and_completion_preserves_the_response() {
+    let result = stream(format!(
+        "data: {}\n\ndata:\n\nevent: ping\ndata: \t\n\ndata: {}\n\ndata:  [DONE] \n\n",
+        delta(0, 0, "<think>' 后文 "),
+        json!({"type":"response.completed","response":{"status":"completed"}}),
+    ))
+    .await;
+    assert_eq!(result.text, "<think>' 后文 ");
+    assert_eq!(result.finish_reason, FinishReason::Stop);
 }
 
 #[tokio::test]

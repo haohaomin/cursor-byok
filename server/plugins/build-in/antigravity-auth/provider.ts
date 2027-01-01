@@ -361,7 +361,10 @@ async function streamCloudCode(
       );
 
       if (response.status < 200 || response.status >= 300) {
-        const errorBody = await readBody(response.lines);
+        const errorBody = await readBody(response.lines).catch(() => {
+          context.signal.throwIfAborted();
+          return "could not read upstream error body";
+        });
         const httpError = new HttpError(
           response.status,
           errorBody,
@@ -596,7 +599,12 @@ async function invoke(
         return {
           status: "resource-error",
           message: error.message,
-          patch: quotaExhaustedPatch(data, body),
+          patch: quotaExhaustedPatch(
+            data,
+            body,
+            Date.now(),
+            error instanceof HttpError ? error.retryAfter : undefined,
+          ),
         };
       }
       if (error instanceof ProviderStreamError) return requestError(error);

@@ -39,7 +39,8 @@ impl ConversationOutput {
         // delivery just committed. Compare it before removing those notes.
         let ids = self.blob_sync.replay_ids();
         let known_aliases = ids.alias_count();
-        let mut child_input = super::super::inputs::idless_child_input(&action, ids);
+        let mut child_input =
+            super::super::inputs::idless_child_input(&action, ids, self.queued_mode);
         if child_input
             .as_ref()
             .is_some_and(|input| self.inputs.has_child_input(self.tasks.owner, input))
@@ -84,6 +85,7 @@ impl ConversationOutput {
                     &action.prepend_user_messages,
                     action.trailing_conversation_history.as_ref(),
                     ids,
+                    self.queued_mode,
                 );
             }
         }
@@ -221,6 +223,7 @@ impl ConversationOutput {
                     &[],
                     None,
                     self.blob_sync.replay_ids(),
+                    self.queued_mode,
                 );
             }
             let original = format!("user-message:{}", user.message_id);

@@ -242,6 +242,73 @@ async fn glob_editor_and_workspace_hits_share_the_card_limit_but_not_a_base_dire
 }
 
 #[tokio::test]
+async fn glob_uri_hits_keep_distinct_posix_file_names_in_each_workspace() {
+    let names = ["ab.rs", "a\tb.rs", "a\nb.rs", "a\rb.rs", "a%09b.rs"];
+    let roots = [
+        "file:///local%20root",
+        "vscode-remote://ssh-remote+host/root",
+    ];
+    let scope = result(pb::grep_union_result::Result::Files(pb::GrepFilesResult {
+        files: names.map(String::from).into(),
+        ..Default::default()
+    }));
+    let (text, card) = finish(
+        "Glob",
+        json!({"glob_pattern":"**/*.rs"}),
+        pb::GrepSuccess {
+            workspace_results: roots.map(|root| (root.into(), scope.clone())).into(),
+            ..Default::default()
+        },
+    )
+    .await;
+    let page = glob_page(card);
+    assert_eq!(page.path, "");
+    for name in names {
+        assert_eq!(text.matches(name).count(), roots.len());
+    }
+    let expected = roots
+        .iter()
+        .flat_map(|root| {
+            ["ab.rs", "a%09b.rs", "a%0Ab.rs", "a%0Db.rs", "a%2509b.rs"]
+                .map(|name| format!("{root}/{name}"))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(page.files, expected);
+}
+
+#[tokio::test]
+async fn glob_keeps_a_drive_absolute_when_the_editor_supplies_a_uri_path() {
+    let file = "/D:/other/code.rs";
+    for (root, search, base, expected) in [
+        (r"C:\work", "", "", r"D:\other\code.rs"),
+        (r"\\host\share\work", "", "", r"D:\other\code.rs"),
+        (r"D:\work", "/D:/other", r"D:\other", "code.rs"),
+        ("file://host/share/work", "", "", "D:/other/code.rs"),
+        ("file:///C:/work", "", "", "file:///D:/other/code.rs"),
+        ("/work", "", "", file),
+    ] {
+        let scope = result(pb::grep_union_result::Result::Files(pb::GrepFilesResult {
+            files: vec![file.into()],
+            ..Default::default()
+        }));
+        let (text, card) = finish(
+            "Glob",
+            json!({"glob_pattern":"**/*.rs","target_directory":search}),
+            pb::GrepSuccess {
+                path: search.into(),
+                workspace_results: [(root.into(), scope)].into(),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert!(text.contains(file));
+        let page = glob_page(card);
+        assert_eq!(page.path, base, "{root}");
+        assert_eq!(page.files, [expected], "{root}");
+    }
+}
+
+#[tokio::test]
 async fn glob_preserves_uri_targets_and_never_duplicates_the_search_directory() {
     let remote = "vscode-remote://ssh-remote+host/repo%20name";
     for (root, file, expected) in [

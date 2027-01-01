@@ -1,4 +1,4 @@
-import { __getRegisteredPlugin, NetworkError, type JsonValue, type NetworkEventStream, type PluginContext } from "cursor-byok:plugin";
+import { __getRegisteredPlugin, type JsonValue, NetworkError, type NetworkEventStream, type PluginContext } from "cursor-byok:plugin";
 import type { ModelEvent, ProviderSupport } from "cursor-byok:provider";
 import { ModelListAuthError } from "cursor-byok:model";
 import type { ResourceAddMethod, ResourceSupport } from "cursor-byok:resource";
@@ -58,10 +58,14 @@ function contextFor(requestId: string, signal: AbortSignal): PluginContext {
         return {
           status: opened.status,
           headers: opened.headers,
-          lines: opened.streamId ? streamLines(requestId, opened.streamId) : (async function* () { yield opened.body ?? ""; })(),
-          complete: opened.websocket ? async () => {
-            await hostCall(requestId, "network.stream.complete", { streamId: opened.streamId });
-          } : undefined,
+          lines: opened.streamId ? streamLines(requestId, opened.streamId) : (async function* () {
+            yield opened.body ?? "";
+          })(),
+          complete: opened.websocket
+            ? async () => {
+              await hostCall(requestId, "network.stream.complete", { streamId: opened.streamId });
+            }
+            : undefined,
         };
       },
     },
@@ -193,7 +197,7 @@ async function dispatch(message: { id: string; method: string; params?: JsonValu
     }
     await send({ type: "result", id: message.id, result: result ?? null });
   } catch (error) {
-    await send({ type: "result", id: message.id, error: error instanceof Error ? error.message : String(error), network_error: error instanceof NetworkError });
+    await send({ type: "result", id: message.id, error: error instanceof Error ? error.message : String(error), network_error: error instanceof NetworkError ? error.stage : undefined });
   } finally {
     controllers.delete(message.id);
   }
@@ -222,7 +226,7 @@ for await (const chunk of Deno.stdin.readable.pipeThrough(new TextDecoderStream(
       const pending = pendingHost.get(message.id);
       if (!pending) continue;
       pendingHost.delete(message.id);
-      pending.reject(message.network_error ? new NetworkError(message.error) : new Error(message.error));
+      pending.reject(message.network_error ? new NetworkError(message.error, message.network_error) : new Error(message.error));
     }
   }
 }

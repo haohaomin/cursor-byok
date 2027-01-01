@@ -1,5 +1,32 @@
 //! Defines newline-delimited messages exchanged with a plugin worker.
+use crate::provider::failure::{failover_kind, FailureKind, ProviderFailure};
 use serde::{Deserialize, Serialize};
+
+/// Only failures while opening the connection follow a proxy change.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum NetworkStage {
+    Connect,
+    Response,
+}
+
+impl NetworkStage {
+    pub(super) fn for_error(error: &crate::Error) -> Option<Self> {
+        match failover_kind(error) {
+            Some(FailureKind::Network) => Some(Self::Connect),
+            Some(FailureKind::Transient) => Some(Self::Response),
+            _ => None,
+        }
+    }
+
+    pub(super) fn failure(self, message: &str) -> crate::Error {
+        match self {
+            Self::Connect => ProviderFailure::network(message),
+            Self::Response => ProviderFailure::transient(message),
+        }
+        .into()
+    }
+}
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -19,7 +46,7 @@ pub enum HostMessage<'a> {
     HostError {
         id: &'a str,
         error: &'a str,
-        network_error: bool,
+        network_error: Option<NetworkStage>,
     },
 }
 
@@ -32,8 +59,7 @@ pub enum WorkerMessage {
         result: serde_json::Value,
         #[serde(default)]
         error: Option<String>,
-        #[serde(default)]
-        network_error: bool,
+        network_error: Option<NetworkStage>,
     },
     /// 流式请求(provider.invoke)在最终 Result 之前发出的模型事件。
     Event {

@@ -4,6 +4,7 @@ import { api, type CompactionSettings, type PortSettings, type ProxySettings, ty
 import { PageContent } from "../../shell/layout/PageContent";
 import { useManualSettingsRefreshRevision } from "../../shell/PageActions";
 import { LegacyModelImport } from "../models/LegacyModelImport";
+import { ConversationStorageRow } from "./ConversationStorageRow";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { CursorPromptsCard } from "./CursorPromptsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
@@ -544,6 +545,7 @@ export function SettingsPage() {
             {t("清理存储空间")}
           </button>
         </div>
+        <ConversationStorageRow disabled={clearing} />
       </TitledCard>
       <DestructiveConfirm
         open={confirmClear}

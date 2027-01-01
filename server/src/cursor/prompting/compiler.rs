@@ -186,6 +186,15 @@ mod tests {
                 "{mode:?} must not point ambiguous links at the first workspace folder"
             );
             assert!(rule.contains("absolute POSIX path"), "{mode:?}");
+            assert!(
+                rule.contains("slash or backslash")
+                    && rule.contains("leading or trailing whitespace"),
+                "{mode:?} must account for folder splitting and trimmed code reference paths"
+            );
+            assert!(
+                rule.contains("Windows") && rule.contains("plain text for literal `%NAME%`"),
+                "{mode:?} must avoid links that expand Windows environment variables"
+            );
             assert!(rule.contains("startLine:endLine:filepath"), "{mode:?}");
             assert!(
                 rule.contains("```12:15:app/components/Todo.tsx"),

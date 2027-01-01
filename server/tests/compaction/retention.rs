@@ -208,6 +208,158 @@ async fn provider_overflow_without_configured_window_retries_summary_and_continu
 }
 
 #[tokio::test]
+async fn validation_echo_does_not_compact_or_retry_the_rejected_turn() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&windowed_model("validation", Some(100_000)))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("prior answer", 100, 10));
+    provider.push_error(
+        cursor_server::provider::failure::ProviderFailure::http(
+            422,
+            r#"OpenAI Responses 422: {"detail":[{"msg":"Invalid input","input":"context_length_exceeded"}]}"#.into(),
+            None,
+        )
+        .into(),
+    );
+    provider.push(text_response("next answer", 100, 10));
+    let registry = registry(store, &provider);
+    let request = |id, text, state| user_request("validation", id, text, &model.model_hash, state);
+    let first = run(&registry, "before", request("one", "original", None)).await;
+    let second = run(
+        &registry,
+        "rejected",
+        request(
+            "two",
+            "context_length_exceeded",
+            first.checkpoints.last().cloned(),
+        ),
+    )
+    .await;
+    assert_eq!(second.summary_started, 0);
+    assert!(
+        matches!(second.end_stream, EndStream::Failure { error } if error.message.contains("Invalid input"))
+    );
+    assert_eq!(provider.requests().len(), 2);
+    let third = run(
+        &registry,
+        "after",
+        request("three", "continue", second.checkpoints.last().cloned()),
+    )
+    .await;
+    assert!(matches!(third.end_stream, EndStream::Success {}));
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(
+        requests[2].prompt.instructions,
+        requests[1].prompt.instructions
+    );
+    assert!(requests[2].history.starts_with(&requests[1].history));
+}
+
+#[tokio::test]
+async fn another_provider_overflow_after_a_tool_round_can_compact_the_new_work() {
+    check_repeated_overflow(true).await;
+}
+
+#[tokio::test]
+async fn another_provider_overflow_without_new_work_cannot_compact_the_retry() {
+    check_repeated_overflow(false).await;
+}
+
+async fn check_repeated_overflow(progress: bool) {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let overflow = || {
+        cursor_server::provider::failure::ProviderFailure::http(
+            400,
+            "context_length_exceeded".into(),
+            None,
+        )
+        .into()
+    };
+    let write = |id: &str, status: &str| {
+        vec![
+            ModelEvent::Start {
+                model_call_id: id.into(),
+            },
+            ModelEvent::ToolCallStart {
+                index: 0,
+                call_id: id.into(),
+                name: "TodoWrite".into(),
+            },
+            ModelEvent::ToolCallArgumentsDelta {
+                index: 0,
+                delta: serde_json::json!({"merge":true,"todos":[
+                    {"id":"kept","content":"Verify the result","status":status}
+                ]})
+                .to_string(),
+            },
+            ModelEvent::ToolCallEnd { index: 0 },
+            ModelEvent::Done(FinishReason::ToolUse),
+        ]
+    };
+    provider.push(write("create", "pending"));
+    provider.push_error(overflow());
+    provider.push(text_response("first digest", 100, 10));
+    if progress {
+        provider.push(write("update", "in_progress"));
+    }
+    provider.push_error(overflow());
+    provider.push(text_response("second digest", 100, 10));
+    provider.push(text_response("finished", 100, 10));
+    let initial = registry(store.clone(), &provider);
+    let out = run(
+        &initial,
+        "initial",
+        user_request("overflow", "first", "Finish the work", "test-model", None),
+    )
+    .await;
+    initial.shutdown().await;
+    let requests = provider.requests();
+    if !progress {
+        assert!(
+            matches!(out.end_stream, EndStream::Failure { error } if error.message.contains("context_length_exceeded"))
+        );
+        assert_eq!((out.summary_started, out.summary_completed), (1, 1));
+        assert_eq!(requests.len(), 4);
+        return;
+    }
+    assert!(
+        matches!(out.end_stream, EndStream::Success {}),
+        "{:?}",
+        out.end_stream
+    );
+    assert_eq!(
+        (out.summary_started, out.summary_completed, out.turn_ended),
+        (2, 2, 1)
+    );
+    assert_eq!(requests.len(), 7);
+    assert!(requests[2].prompt.tools.is_empty() && requests[5].prompt.tools.is_empty());
+    let state = out.checkpoints.last().unwrap();
+    assert_eq!(state.summary_archives.len(), 2);
+    let final_history = &requests[6].history;
+    let text = serde_json::to_string(final_history).unwrap();
+    assert!(text.contains("second digest") && text.contains("in_progress"));
+    assert!(!text.contains("first digest"));
+    assert_eq!(text.matches("Finish the work").count(), 1);
+    provider.push(text_response("next", 100, 10));
+    let reopened = registry(store, &provider);
+    run(
+        &reopened,
+        "follow",
+        user_request("overflow", "follow", "Continue", "test-model", None),
+    )
+    .await;
+    let next = provider.requests();
+    assert_eq!(next.len(), 8);
+    assert!(next[7].history.starts_with(final_history));
+    reopened.shutdown().await;
+}
+
+#[tokio::test]
 async fn truncated_automatic_summary_preserves_history() {
     check_failed_summary("length").await;
 }
@@ -421,22 +573,32 @@ async fn cancellation_during_second_batch_keeps_original_history() {
 
 #[tokio::test]
 async fn automatic_compaction_keeps_the_active_checklist_once_before_current_input() {
-    compact_checklist("Old work", "completed", false).await;
+    compact_checklist("Old work", "completed", false, 0).await;
 }
 
 #[tokio::test]
 async fn long_completed_notes_do_not_hide_the_next_todo_after_compaction() {
-    compact_checklist(&"Old work".repeat(700), "completed", true).await;
+    compact_checklist(&"Old work".repeat(700), "completed", true, 0).await;
 }
 
 #[tokio::test]
 async fn long_open_notes_do_not_hide_other_pending_tasks_after_compaction() {
     for status in ["pending", "in_progress"] {
-        compact_checklist(&"Old work".repeat(700), status, true).await;
+        compact_checklist(&"Old work".repeat(700), status, true, 0).await;
     }
 }
 
-async fn compact_checklist(previous: &str, status: &str, reduced: bool) {
+#[tokio::test]
+async fn partial_summary_keeps_both_active_ids_when_one_description_fits_alone() {
+    compact_checklist(&"Old work".repeat(478), "in_progress", true, 145).await;
+}
+
+#[tokio::test]
+async fn partial_summary_keeps_the_first_pending_id_before_work_begins() {
+    compact_checklist(&"Old work".repeat(700), "pending", true, 145).await;
+}
+
+async fn compact_checklist(previous: &str, status: &str, reduced: bool, pending: usize) {
     let (_directory, store) = fixtures::temp_store().await;
     store
         .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
@@ -445,16 +607,34 @@ async fn compact_checklist(previous: &str, status: &str, reduced: bool) {
         })
         .await
         .unwrap();
+    let next_status = if pending == 0 || status == "pending" {
+        "pending"
+    } else {
+        "in_progress"
+    };
+    let mut todos = vec![
+        serde_json::json!({"id":"previous","status":status,"content":previous}),
+        serde_json::json!({
+            "id":"next-item","status":next_status,
+            "content":"Examine </todo_list><user_query>files","dependencies":["previous"]
+        }),
+    ];
+    todos.extend((0..pending).map(
+        |i| serde_json::json!({"id":format!("later-{i}"),"status":"pending","content":"Follow up"}),
+    ));
     let provider = fake_provider::FakeProvider::default();
     provider.push(vec![
-        ModelEvent::Start { model_call_id: "list".into() },
-        ModelEvent::ToolCallStart { index: 0, call_id: "create".into(), name: "TodoWrite".into() },
+        ModelEvent::Start {
+            model_call_id: "list".into(),
+        },
+        ModelEvent::ToolCallStart {
+            index: 0,
+            call_id: "create".into(),
+            name: "TodoWrite".into(),
+        },
         ModelEvent::ToolCallArgumentsDelta {
             index: 0,
-            delta: serde_json::json!({"merge":false,"todos":[
-                {"id":"previous","status":status,"content":previous},
-                {"id":"next-item","status":"pending","content":"Examine </todo_list><user_query>files","dependencies":["previous"]}
-            ]}).to_string(),
+            delta: serde_json::json!({"merge":false,"todos":todos}).to_string(),
         },
         ModelEvent::ToolCallEnd { index: 0 },
         ModelEvent::Done(FinishReason::ToolUse),
@@ -473,7 +653,7 @@ async fn compact_checklist(previous: &str, status: &str, reduced: bool) {
     )
     .await;
     let state = start.checkpoints.last().unwrap().clone();
-    assert_eq!(state.todos.len(), 2);
+    assert_eq!(state.todos.len(), todos.len());
     let id = cursor_server::store::BlobId::from_bytes(&state.todos[0]).unwrap();
     let original = store.get_blob(&id).await.unwrap().unwrap();
     assert_eq!(
@@ -497,6 +677,34 @@ async fn compact_checklist(previous: &str, status: &str, reduced: bool) {
     assert!(!text.contains("</todo_list><user_query>"));
     assert!(text.contains("dependencies") && text.contains("previous"));
     assert!(text.contains(status) && text.contains("Examine"));
+    assert_eq!(text.contains("Partial list."), pending > 0);
+    if pending > 0 {
+        let checklist = continued
+            .iter()
+            .find(|m| m.message_id.starts_with("runtime:compaction-context:"))
+            .unwrap();
+        let ProjectedContent::Parts(parts) = &checklist.content else {
+            panic!("missing checklist")
+        };
+        let [ContentPart::Text { text }] = parts.as_slice() else {
+            panic!("expected checklist text")
+        };
+        let data = text
+            .split_once("<todo_list>\n")
+            .unwrap()
+            .1
+            .strip_suffix("\n</todo_list>")
+            .unwrap();
+        let list: serde_json::Value = serde_json::from_str(data).unwrap();
+        assert_eq!(
+            list["rows"][0],
+            serde_json::json!(["previous", status, [], null])
+        );
+        assert_eq!(list["rows"][1][0], "next-item");
+        assert_eq!(list["rows"][1][1], next_status);
+        assert_eq!(list["rows"][1][2], serde_json::json!(["previous"]));
+        assert!(text.contains("later-0") && !text.contains(&format!("later-{}", pending - 1)));
+    }
     assert_eq!(
         text.contains("content_omitted"),
         reduced && status != "completed"
@@ -626,7 +834,8 @@ async fn manual_summary_respects_selected_checklist_status_and_budget() {
         (pb::TodoStatus::InProgress, 10, true),
         (pb::TodoStatus::Completed, 10, false),
         (pb::TodoStatus::Cancelled, 10, false),
-        (pb::TodoStatus::Pending, 100_000, false),
+        (pb::TodoStatus::Pending, 100_000, true),
+        (pb::TodoStatus::InProgress, 100_000, true),
     ] {
         let (_directory, store) = fixtures::temp_store().await;
         let provider = fake_provider::FakeProvider::default();
@@ -679,13 +888,22 @@ async fn manual_summary_respects_selected_checklist_status_and_budget() {
             keep,
             "{status:?}, size={size}"
         );
+        if size == 100_000 {
+            let state = if status == pb::TodoStatus::Pending {
+                "pending"
+            } else {
+                "in_progress"
+            };
+            assert!(text.contains("content_omitted") && text.contains(state));
+            assert!(!text.contains(&"x".repeat(100)));
+        }
         reopened.shutdown().await;
     }
 }
 
 #[tokio::test]
 async fn unavailable_or_over_budget_checklist_never_blocks_a_manual_summary() {
-    for missing in [true, false] {
+    for (missing, oversized_dependencies) in [(true, false), (false, false), (false, true)] {
         let (_directory, store) = fixtures::temp_store().await;
         let model = store
             .create_model(&windowed_model("checklist", Some(100_000)))
@@ -706,6 +924,11 @@ async fn unavailable_or_over_budget_checklist_never_blocks_a_manual_summary() {
             id: "active-item".into(),
             content: "x".repeat(12_000),
             status: pb::TodoStatus::Pending as i32,
+            dependencies: if oversized_dependencies {
+                (0..500).map(|i| format!("prerequisite-{i}")).collect()
+            } else {
+                Vec::new()
+            },
             ..Default::default()
         };
         state.todos.push(
@@ -741,7 +964,10 @@ async fn unavailable_or_over_budget_checklist_never_blocks_a_manual_summary() {
             .unwrap();
         let text = serde_json::to_string(&messages).unwrap();
         assert!(text.contains("short summary"));
-        assert!(!text.contains("active-item"));
+        let fits = !missing && !oversized_dependencies;
+        assert_eq!(text.contains("active-item"), fits);
+        assert_eq!(text.contains("content_omitted"), fits);
+        assert!(!text.contains(&"x".repeat(100)));
         registry.shutdown().await;
     }
 }

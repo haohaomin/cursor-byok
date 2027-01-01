@@ -879,8 +879,14 @@ async fn review_recovery_batches_files_but_waits_for_each_version_before_cards()
 
 #[tokio::test]
 async fn long_recovery_batches_independent_turns_and_archives_after_their_children() {
-    let batches = replay_history(false).await;
+    let batches = replay_history(History::Text).await;
     assert!(batches <= 16, "96 blobs took {batches} receipt batches");
+}
+
+#[tokio::test]
+async fn recovery_batches_attachments_before_their_messages_and_read_cards() {
+    let batches = replay_history(History::Images).await;
+    assert!(batches <= 22, "126 blobs took {batches} receipt batches");
 }
 
 #[tokio::test]
@@ -939,11 +945,36 @@ async fn a_prefetched_archive_still_needs_its_late_or_rejected_child() {
 
 #[tokio::test]
 async fn large_recovery_blobs_still_travel_alone() {
-    replay_history(true).await;
+    replay_history(History::Large).await;
 }
 
-async fn replay_history(large: bool) -> usize {
+enum History {
+    Text,
+    Large,
+    Images,
+}
+
+fn image_read_step(image: Vec<u8>) -> pb::conversation_step::Message {
+    let success = pb::ReadToolSuccess {
+        output: Some(pb::read_tool_success::Output::DataBlobId(image)),
+        ..Default::default()
+    };
+    let call = pb::ReadToolCall {
+        result: Some(pb::ReadToolResult {
+            result: Some(pb::read_tool_result::Result::Success(success)),
+        }),
+        ..Default::default()
+    };
+    pb::conversation_step::Message::ToolCall(pb::ToolCall {
+        tool: Some(pb::tool_call::Tool::ReadToolCall(call)),
+        ..Default::default()
+    })
+}
+
+async fn replay_history(history: History) -> usize {
     use crate::cursor::checkpoint::publish_missing;
+    use crate::store::BlobEdge;
+    use pb::conversation_step::Message as Step;
     use std::collections::HashSet;
 
     let (store, checkouts) = Store::counting_checkouts().await;
@@ -959,18 +990,48 @@ async fn replay_history(large: bool) -> usize {
     let mut state = pb::ConversationStateStructure::default();
     let mut children = HashMap::new();
     for i in 0..20 {
-        let user = save(format!("input {i}").as_bytes()).await;
+        let (attachments, image) = if matches!(history, History::Images) {
+            let selected = store
+                .put_blob(format!("image {i}").as_bytes(), &[])
+                .await
+                .unwrap();
+            // Half the Read cards reference the very same bytes as the user.
+            let read = if i % 2 == 0 {
+                selected.as_bytes().to_vec()
+            } else {
+                save(format!("read {i}").as_bytes()).await
+            };
+            let attachment = BlobEdge {
+                child: selected,
+                field_name: "user_message.attachment".into(),
+            };
+            (vec![attachment], Some(read))
+        } else {
+            (Vec::new(), None)
+        };
+        let message = match image.clone() {
+            Some(read) => image_read_step(read),
+            None => Step::AssistantMessage(pb::AssistantMessage {
+                text: format!("reply {i}"),
+            }),
+        };
+        let user = store
+            .put_blob(format!("input {i}").as_bytes(), &attachments)
+            .await
+            .unwrap()
+            .as_bytes()
+            .to_vec();
         let step = save(
             &pb::ConversationStep {
-                message: Some(pb::conversation_step::Message::AssistantMessage(
-                    pb::AssistantMessage {
-                        text: format!("reply {i}"),
-                    },
-                )),
+                message: Some(message),
             }
             .encode_to_vec(),
         )
         .await;
+        if let Some(read) = image {
+            children.insert(user.clone(), vec![attachments[0].child.as_bytes().to_vec()]);
+            children.insert(step.clone(), vec![read]);
+        }
         let turn = pb::AgentConversationTurnStructure {
             user_message: user.clone(),
             steps: vec![step.clone()],
@@ -983,11 +1044,11 @@ async fn replay_history(large: bool) -> usize {
             .encode_to_vec(),
         )
         .await;
-        children.insert(parent.clone(), [user, step]);
+        children.insert(parent.clone(), vec![user, step]);
         state.turns.push(parent);
     }
     for i in 0..12 {
-        let message = if large && i == 1 {
+        let message = if matches!(history, History::Large) && i == 1 {
             save(&vec![7; 4 * 1024 * 1024 + 1]).await
         } else {
             save(format!("message {i}").as_bytes()).await
@@ -1003,8 +1064,42 @@ async fn replay_history(large: bool) -> usize {
         )
         .await;
         state.root_prompt_messages_json.push(summary.clone());
-        children.insert(parent.clone(), [message, summary]);
+        children.insert(parent.clone(), vec![message, summary]);
         state.summary_archives.push(parent);
+    }
+    if matches!(history, History::Images) {
+        // Reject one image while the other receipts are outstanding. None of
+        // the dependent cards or turns may escape before the successful retry.
+        let mut first = std::pin::pin!(publish_missing(&store, &sync, None, &state));
+        let (id, blob) = tokio::select! {
+            done = &mut first => panic!("missing images: {done:?}"),
+            frame = output.recv() => decode_set(frame.unwrap()),
+        };
+        assert!(!children.contains_key(&blob));
+        let mut others = 0;
+        while let Ok(frame) = output.try_recv() {
+            assert!(!children.contains_key(&decode_set(frame).1));
+            others += 1;
+        }
+        assert!(others > 0);
+        sync.handle_client(pb::KvClientMessage {
+            id,
+            message: Some(pb::kv_client_message::Message::SetBlobResult(
+                pb::SetBlobResult {
+                    error: Some(pb::Error {
+                        message: "rejected image".into(),
+                    }),
+                },
+            )),
+        })
+        .await
+        .unwrap();
+        let error = tokio::time::timeout(std::time::Duration::from_secs(2), first)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert!(error.to_string().contains("rejected image"));
+        assert!(output.try_recv().is_err());
     }
     let mut publish = std::pin::pin!(publish_missing(&store, &sync, None, &state));
     let mut confirmed = HashSet::new();
@@ -1049,7 +1144,14 @@ async fn replay_history(large: bool) -> usize {
             .unwrap();
         }
     }
-    assert_eq!(confirmed.len(), 96);
+    assert_eq!(
+        confirmed.len(),
+        if matches!(history, History::Images) {
+            126
+        } else {
+            96
+        }
+    );
     assert!(children.keys().all(|id| confirmed.contains(id)));
     // The same transport can replay the fully acknowledged presentation
     // without fetching its turns, steps or summary archives again.

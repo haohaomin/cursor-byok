@@ -2,6 +2,7 @@
 mod alias_timing_settings;
 mod channel_nullable;
 mod commit_settings;
+mod conversation_storage;
 mod desktop_settings;
 mod model_tests;
 
@@ -157,6 +158,7 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
             },
         )),
     };
+    let warm_request = warm.encode_to_vec();
     let warm = crate::cursor::protocol::connect::encode_message(&warm).unwrap();
     // Unsupported flags, oversized declarations and broken gzip are opaque
     // after routing. Observation must not reject or alter these uploads.
@@ -238,14 +240,30 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
                 },
             )),
         };
-        let split = ai::BidiAppendRequest {
-            request_id: Some(ai::BidiRequestId {
-                request_id: id.into(),
-            }),
-            data_binary: run.encode_to_vec(),
-            ..Default::default()
+        let split = |seq, data| {
+            ai::BidiAppendRequest {
+                request_id: Some(ai::BidiRequestId {
+                    request_id: id.into(),
+                }),
+                append_seqno: seq,
+                data_binary: data,
+                ..Default::default()
+            }
+            .encode_to_vec()
+        };
+        // The first real Run selects a different model from the prewarm.
+        let prewarmed = id == "empty-alias";
+        if prewarmed {
+            let body = split(0, warm_request.clone());
+            let request = Request::post("/aiserver.v1.BidiService/BidiAppend")
+                .header(header::CONTENT_TYPE, "application/proto")
+                .body(Body::from(body.clone()))
+                .unwrap();
+            let response = router.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(to_bytes(response.into_body(), 65536).await.unwrap(), body);
         }
-        .encode_to_vec();
+        let split = split(i64::from(prewarmed), run.encode_to_vec());
         let duplex = if id == "explicit" {
             gzip_run_with_trailing_frame(run.encode_to_vec())
         } else if id == "empty-alias" {
@@ -393,6 +411,8 @@ async fn check_official_call(
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(row, &detail["call"]);
+    assert_eq!(row["model_id"], "grok-4.6", "{id}");
+    assert_eq!(row["display_name"], "grok-4.6", "{id}");
     assert_eq!(&row["reasoning_effort"], effort);
     assert_eq!(&row["fast"], fast);
     assert_eq!(

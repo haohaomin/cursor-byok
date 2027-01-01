@@ -62,8 +62,8 @@ async fn switching_into_debug_live_clears_the_old_endpoint_on_an_empty_snapshot(
 }
 
 #[tokio::test]
-async fn leaving_debug_live_without_a_snapshot_keeps_rules_but_retires_the_log() {
-    for inject in [true, false] {
+async fn leaving_debug_live_keeps_rules_but_retires_the_log() {
+    for (inject, repeat) in [(true, true), (false, true), (true, false), (false, false)] {
         let (_dir, store) = fixtures::temp_store().await;
         let provider = FakeProvider::default();
         let mut configured = snapshot("new workspace");
@@ -72,12 +72,13 @@ async fn leaving_debug_live_without_a_snapshot_keeps_rules_but_retires_the_log()
             log_path: "/workspace/old.log".into(),
             session_id: "retired-session".into(),
         });
+        let exit = repeat.then(|| configured.clone());
         let actions = vec![
             with_mode(
                 action("configure", Some(configured), inject, true),
                 pb::AgentMode::Debug,
             ),
-            action("leave", None, inject, false),
+            action("leave", exit, inject, repeat),
             with_mode(action("return", None, inject, false), pb::AgentMode::Debug),
         ];
         exchange_actions(

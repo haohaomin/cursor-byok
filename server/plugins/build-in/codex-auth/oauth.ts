@@ -164,7 +164,14 @@ async function poll(sessionValue: JsonValue, context: PluginContext): Promise<OA
   }
   if (code === "slow_down") return { status: "slow-down" };
   if (
-    ["authorization_pending", "pending", "waiting", "in_progress", "device_authorization_pending"]
+    [
+      "authorization_pending",
+      "pending",
+      "waiting",
+      "in_progress",
+      "device_authorization_pending",
+      "deviceauth_authorization_pending",
+    ]
       .includes(code) ||
     (!code && message !== null && pendingMessage(message))
   ) {

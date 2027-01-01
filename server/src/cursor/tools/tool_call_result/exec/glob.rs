@@ -1,5 +1,5 @@
 //! A Glob card has one base path, even when Grep returns several workspaces.
-use percent_encoding::percent_decode_str;
+use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, CONTROLS};
 use typed_path::Utf8TypedPath;
 use url::Url;
 
@@ -49,6 +49,14 @@ fn page(success: &pb::GrepSuccess, pattern: &str) -> pb::GlobToolSuccess {
         // Editor results have no workspace key. Their base is the search itself.
         let root = root.unwrap_or(&success.path);
         let directory = Utf8TypedPath::derive(root);
+        let resolve = |path: &str| {
+            let path = if directory.is_windows() {
+                windows_path(path)
+            } else {
+                path
+            };
+            directory.join(path).normalize().into_string()
+        };
         let uri = if root.contains("://") {
             Url::parse(root).ok().filter(|url| {
                 matches!(url.scheme(), "file" | "vscode-remote")
@@ -66,7 +74,7 @@ fn page(success: &pb::GrepSuccess, pattern: &str) -> pb::GlobToolSuccess {
                 return uri_target(url.clone(), file);
             }
             if directory.is_absolute() {
-                return directory.join(file).normalize().into_string();
+                return resolve(file);
             }
             file.clone()
         }));
@@ -74,11 +82,18 @@ fn page(success: &pb::GrepSuccess, pattern: &str) -> pb::GlobToolSuccess {
             && success.workspace_results.len() == 1
             && directory.is_absolute()
         {
-            let base = directory.join(&success.path).normalize();
-            shorten(&mut page, base.into_string());
+            shorten(&mut page, resolve(&success.path));
         }
     }
     page
+}
+
+// The editor may send the path part of a URI (/D:/src). On Windows
+// the slash before the drive is not a root relative to the current volume.
+fn windows_path(path: &str) -> &str {
+    path.strip_prefix(['/', '\\'])
+        .filter(|rest| !rest.starts_with(['/', '\\']) && client_path::windows_absolute(rest))
+        .unwrap_or(path)
 }
 
 // Cursor appends even absolute rows to the base. Shorten the card only
@@ -117,12 +132,11 @@ fn uri_target(mut url: Url, file: &str) -> String {
     let share = url.scheme() == "file" && url.has_host();
     let volume = volume_segment(&url, share);
     let windows = share || volume.is_some();
+    let file = if windows { windows_path(file) } else { file };
     // A single leading separator starts at the drive or share root.
     // Explicit /D:/ and UNC paths carry their own volume.
     let file = match (volume, file.strip_prefix(['/', '\\'])) {
-        (Some(volume), Some(rest))
-            if !rest.starts_with(['/', '\\']) && !client_path::windows_absolute(rest) =>
-        {
+        (Some(volume), Some(rest)) if !rest.starts_with(['/', '\\']) => {
             url.set_path(&format!("/{volume}"));
             rest
         }
@@ -146,37 +160,40 @@ fn uri_target(mut url: Url, file: &str) -> String {
     } else if absolute && share {
         return file.to_owned();
     }
-    {
-        let reset = file.starts_with('/') || absolute;
-        // URL segments alone do not protect the drive or UNC share from "..".
-        let mut depth = if reset {
-            0
-        } else {
-            let path = url.path();
-            path.strip_suffix('/').unwrap_or(path).matches('/').count()
-        };
-        let Ok(mut parts) = url.path_segments_mut() else {
-            return file.to_owned();
-        };
-        if reset {
-            parts.clear();
-        } else {
-            parts.pop_if_empty();
-        }
-        for part in row {
-            match part {
-                "." => continue,
-                ".." if depth <= usize::from(windows) => continue,
-                ".." => {
-                    parts.pop();
-                    depth -= 1;
+    // URL parsing removes literal tabs and line breaks. Escape them before
+    // parsing, keeping literal '%' distinct from escapes in the existing URI.
+    const NAME: &AsciiSet = &CONTROLS.add(b'%');
+    const FILE_NAME: &AsciiSet = &NAME.add(b'\\');
+    let encode = if url.scheme() == "file" {
+        FILE_NAME
+    } else {
+        NAME
+    };
+    let mut path = if file.starts_with('/') || absolute {
+        String::new()
+    } else {
+        url.path()
+            .strip_suffix('/')
+            .unwrap_or(url.path())
+            .to_owned()
+    };
+    for part in row {
+        match part {
+            "." => continue,
+            ".." => {
+                // Never pop the drive or UNC share.
+                if let Some(index) = path.rfind('/') {
+                    if index > 0 || !windows {
+                        path.truncate(index);
+                    }
                 }
-                name => {
-                    parts.push(name);
-                    depth += 1;
-                }
+            }
+            name => {
+                path.push('/');
+                path.extend(utf8_percent_encode(name, encode));
             }
         }
     }
+    url.set_path(if path.is_empty() { "/" } else { &path });
     url.into()
 }

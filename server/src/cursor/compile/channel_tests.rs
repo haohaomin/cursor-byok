@@ -56,10 +56,10 @@ async fn prepare_for_client(
         request.conversation_state.clone(),
     );
     let mut request = request.clone();
-    let inputs = preflight(&mut request, &sync, &context, store).await?;
+    let inputs = preflight(&mut request, &sync, &context, store, None).await?;
     let result = prepare(
         "channel-compile",
-        &request,
+        &mut request,
         inputs,
         PrepareDependencies {
             inherit_user: false,

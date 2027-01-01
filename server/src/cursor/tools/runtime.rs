@@ -112,7 +112,9 @@ pub struct ExecContext {
     pub terminals_folder: String,
     pub workspace_paths: Vec<String>,
     pub admin_command_denylist: Vec<String>,
-    pub mcp_routes: HashMap<(String, String), McpRoute>,
+    // An in-flight round keeps the catalog it used for dispatch, even if a
+    // concurrent GetMcpTools replaces some of its routes.
+    pub mcp_routes: Arc<McpRoutes>,
 }
 
 // The client can be on another OS. Never join its terminal paths with the host's separator.
@@ -136,6 +138,8 @@ pub(in crate::cursor) fn terminal_path_for_task(folder: &str, id: &str) -> Optio
 }
 
 pub use super::edit::policy::EditPolicy;
+
+pub type McpRoutes = HashMap<(String, String), McpRoute>;
 
 #[derive(Clone, Debug)]
 pub struct McpRoute {
@@ -583,7 +587,9 @@ impl CursorToolRuntime {
     ) -> Result<Vec<pb::AgentServerMessage>> {
         let mut execs = self.execs.lock().await;
         if state.cancelled.load(Ordering::Acquire) {
-            return Err(Error::Protocol("Semble search was cancelled".into()));
+            // The previous page may already own its completion card. Let it
+            // close normally without reserving an Exec for a cancelled search.
+            return Ok(Vec::new());
         }
         let id = self.next_id()?;
         let messages = state.request(id, &call.model_call_id);

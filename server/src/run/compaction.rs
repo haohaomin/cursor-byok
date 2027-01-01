@@ -70,25 +70,10 @@ pub(super) fn context_rejected(failure: &super::RunFailure) -> bool {
     use super::RunFailure;
     use crate::provider::failure::FailureKind;
     match failure {
-        RunFailure::Upstream(error) => match error.kind {
-            FailureKind::ContextOverflow => true,
-            FailureKind::Request => is_context_overflow(&error.message),
-            _ => false,
-        },
-        RunFailure::Provider(message) => is_context_overflow(message),
+        RunFailure::Upstream(error) => error.kind == FailureKind::ContextOverflow,
+        RunFailure::Provider(message) => crate::provider::failure::is_context_overflow(message),
         _ => false,
     }
-}
-
-// Some gateways and plain HTTP 400 responses provide only a description.
-fn is_context_overflow(message: &str) -> bool {
-    let lowered = message.to_ascii_lowercase();
-    lowered.contains("prompt is too long")
-        || lowered.contains("context window exceeded")
-        || lowered.contains("model_context_window_exceeded")
-        || lowered.contains("model_max_prompt_tokens_exceeded")
-        || lowered.contains("context_length_exceeded")
-        || (lowered.contains("maximum context length") && lowered.contains("token"))
 }
 
 pub(super) fn estimated_tokens(
@@ -481,7 +466,63 @@ mod tests {
     }
 
     #[test]
+    fn validation_echo_is_not_evidence_of_context_overflow() {
+        use crate::provider::failure::{stream_error, ProviderFailure};
+        use crate::run::RunFailure;
+        for (status, message) in [
+            (
+                400,
+                r#"HTTP 400: {"error":{"message":"invalid schema","param":"tools.0.context_length_exceeded"}}"#,
+            ),
+            (
+                422,
+                r#"{"detail":[{"msg":"not a string","input":{"text":"prompt is too long"}}]}"#,
+            ),
+            (
+                400,
+                r#"{"error":{"message":"bad value","input":"context window exceeded"}}"#,
+            ),
+            (
+                422,
+                r#"{"error":{"message":"1 validation error: not a string [input_value='context_length_exceeded']"}}"#,
+            ),
+            (
+                404,
+                r#"{"error":{"code":"context_length_exceeded","message":"prompt is too long"}}"#,
+            ),
+        ] {
+            let failure = ProviderFailure::http(status, message.into(), None);
+            assert!(
+                !context_rejected(&RunFailure::Upstream(failure)),
+                "{message}"
+            );
+        }
+        for status in [None, Some(400), Some(422)] {
+            for message in [
+                "OpenAI Chat error: 213 validation errors:\n {'msg': 'not a string', 'input': 'context_length_exceeded'}",
+                "1 validation error for Input\n  Not a string [input_value='context window exceeded', input_type=str]",
+            ] {
+                let failure = stream_error(
+                    status,
+                    None,
+                    Some("invalid_request_error"),
+                    message.into(),
+                    None,
+                );
+                assert!(!context_rejected(&failure.into()), "{message}");
+            }
+        }
+    }
+
+    #[test]
     fn provider_refusals_that_mean_the_prompt_did_not_fit_are_recognized() {
+        use crate::provider::failure::is_context_overflow;
+        assert!(is_context_overflow(
+            r#"HTTP 413: {"error":{"code":"CONTEXT_LENGTH_EXCEEDED","message":"rejected"}}"#
+        ));
+        assert!(is_context_overflow(
+            r#"{"detail":[{"msg":"prompt is too long","input":"..."}]}"#
+        ));
         assert!(is_context_overflow(
             "provider error: Anthropic 400 Bad Request: {\"type\":\"error\",\"error\":\
              {\"type\":\"invalid_request_error\",\"message\":\"prompt is too long: \

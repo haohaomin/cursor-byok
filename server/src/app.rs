@@ -101,7 +101,8 @@ impl App {
                 control::proxy_web_router(control.clone(), target.clone())
             }
             None => control::api_router(control.clone()),
-        };
+        }
+        .layer(axum::Extension(registry.conversations().clone()));
         Ok(Self {
             router,
             control_router,
@@ -161,6 +162,7 @@ impl App {
 
     pub async fn serve_on(self, listener: TcpListener, shutdown: CancellationToken) -> Result<()> {
         let address = listener.local_addr()?;
+        let _database = self.store.keep_database_open().await?;
         let automation_stop = shutdown.child_token();
         let _automation_guard = automation_stop.clone().drop_guard();
         let automations = tokio::spawn(self.plugins.run_automations(automation_stop.clone()));

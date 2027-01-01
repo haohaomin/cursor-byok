@@ -1,8 +1,10 @@
 //! Retains structured plugin errors after its account recovery is exhausted.
 use crate::{
+    plugin::protocol::NetworkStage,
     provider::failure::{retry_after_seconds, FailureKind, ProviderFailure},
     Error,
 };
+use serde::Deserialize;
 use serde_json::Value;
 
 pub(super) fn request_error(value: &Value, message: &str) -> Error {
@@ -15,8 +17,11 @@ pub(super) fn request_error(value: &Value, message: &str) -> Error {
         if value.get("refusal").and_then(Value::as_bool) == Some(true) {
             return Error::ProviderRefusal(message.into());
         }
-        if value.get("networkError").and_then(Value::as_bool) == Some(true) {
-            return ProviderFailure::network(message).into();
+        if let Some(stage) = value
+            .get("networkError")
+            .and_then(|v| NetworkStage::deserialize(v).ok())
+        {
+            return stage.failure(message);
         }
     }
     crate::provider::failure::stream_error(
@@ -63,19 +68,23 @@ mod tests {
         );
         assert_eq!(failover_kind(&request_error(&json!({}), misleading)), None);
         assert_eq!(
-            failover_kind(&request_error(&json!({"networkError":true}), "reset")),
+            failover_kind(&request_error(&json!({"networkError":"connect"}), "reset")),
             Some(FailureKind::Network)
         );
         assert_eq!(
+            failover_kind(&request_error(&json!({"networkError":"response"}), "reset")),
+            Some(FailureKind::Transient)
+        );
+        assert_eq!(
             failover_kind(&request_error(
-                &json!({"httpStatus":400,"networkError":true}),
+                &json!({"httpStatus":400,"networkError":"response"}),
                 "invalid"
             )),
             None
         );
         assert_eq!(
             failover_kind(&request_error(
-                &json!({"httpStatus":503,"networkError":true}),
+                &json!({"httpStatus":503,"networkError":"connect"}),
                 "down"
             )),
             Some(FailureKind::Transient)

@@ -62,6 +62,15 @@ async page => {
       await release('transport',++n);
       const currentError=dialog.getByRole('alert').filter({hasText:'Synthetic polling transport failure '+n});
       await currentError.waitFor();
+      const errorColor=await currentError.evaluate(element=>{
+        const reference=document.createElement('span');
+        reference.style.color='var(--vscode-errorForeground, #f48771)';
+        element.parentElement.append(reference);
+        const matches=getComputedStyle(element).color===getComputedStyle(reference).color;
+        reference.remove();
+        return matches;
+      });
+      check(errorColor,'Login error inherited the description color');
       evidence.push({receipt:'transport',n,errorVisible:await currentError.isVisible(),waitDisabled:await wait.isDisabled()});
     };
     const pending=async()=>{

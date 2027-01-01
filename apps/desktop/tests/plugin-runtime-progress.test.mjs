@@ -1,3 +1,4 @@
+import { formatBytes } from "../src/shared/utils/numberFormat.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -8,7 +9,7 @@ import { transformWithOxc } from "vite";
 const path = new URL("../src/features/plugins/PluginManagementPage.tsx", import.meta.url);
 const source = await readFile(path, "utf8");
 const { program } = parse(source, { sourceType: "module", plugins: ["typescript", "jsx"] });
-const component = ["RuntimeProgressModal", "phaseText", "formatBytes"].map(name => {
+const component = ["RuntimeProgressModal", "phaseText"].map(name => {
   const declaration = program.body.find(node => node.type === "FunctionDeclaration" && node.id?.name === name);
   assert.ok(declaration, "Expected a function named " + name);
   return source.slice(declaration.start, declaration.end);
@@ -25,7 +26,7 @@ const t = (source, values = {}) => source.replace(/\{(\w+)\}/g, (_match, key) =>
 const { code } = await transformWithOxc(component + "\nresult = RuntimeProgressModal;", "plugin-progress.tsx", {
   jsx: { runtime: "classic", pragma: "React.createElement", pragmaFrag: "React.Fragment" },
 });
-const realm = vm.createContext({ React, Modal, styles, t, result: undefined });
+const realm = vm.createContext({ React, Modal, styles, t, formatBytes, result: undefined });
 vm.runInContext(code, realm, { timeout: 500 });
 const RuntimeProgressModal = realm.result;
 assert.equal(typeof RuntimeProgressModal, "function");

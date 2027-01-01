@@ -236,6 +236,14 @@ export interface ExternalApiSettings {
   api_key: string;
 }
 
+export interface ConversationStorage {
+  conversation_count: number;
+  checkpoint_count: number;
+  content_bytes: number;
+  last_checkpoint: number;
+  ticket: string;
+}
+
 export interface StatisticsStorage {
   call_count: number;
   trace_count: number;
@@ -854,6 +862,8 @@ export const api = {
   setAppApiSettings: (settings: AppApiSettingsInput) => request<AppApiSettings>("/settings/app-api", { method: "PUT", body: JSON.stringify(settings) }),
   externalApiSettings: () => request<ExternalApiSettings>("/settings/external-api"),
   setExternalApiSettings: (settings: ExternalApiSettings) => request<ExternalApiSettings>("/settings/external-api", { method: "PUT", body: JSON.stringify(settings) }),
+  conversationStorage: () => request<ConversationStorage>("/settings/storage/conversations", { cache: "no-store" }),
+  clearConversations: (preview: ConversationStorage) => request<void>("/settings/storage/conversations", { method: "DELETE", body: JSON.stringify(preview) }),
   statisticsStorage: () => request<StatisticsStorage>("/settings/storage/statistics"),
   clearStatisticsStorage: (scope: StatisticsStorageScope) => request<StatisticsStorage>("/settings/storage/statistics", { method: "DELETE", body: JSON.stringify({ scope }) }),
   proxySettings: () => request<ProxySettings>("/settings/proxy"),

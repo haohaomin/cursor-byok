@@ -339,6 +339,35 @@ fn blank_scopes_do_not_override_an_agents_directory_or_change_a_retry() {
 }
 
 #[test]
+fn blank_globs_do_not_change_the_workspace_or_selected_rule_scope() {
+    let make_rule = |patterns: &[&str]| pb::CursorRule {
+        full_path: "/repo/.cursor/rules/styles.mdc".into(),
+        content: "Style guide".into(),
+        r#type: Some(pb::CursorRuleType {
+            r#type: Some(pb::cursor_rule_type::Type::FileGlobbed(
+                pb::CursorRuleTypeFileGlobs {
+                    globs: patterns.iter().map(|s| s.to_string()).collect(),
+                },
+            )),
+        }),
+        ..Default::default()
+    };
+    for patterns in [&["*.css", "src/*.ts"][..], &[]] {
+        let clean = context::compile_context(&request_context(make_rule(patterns)), "2027-01-01");
+        let padded = make_rule(&[&[" ", ""][..], patterns].concat());
+        let workspace = context::compile_context(&request_context(padded.clone()), "2027-01-01");
+        let selected = pb::SelectedContext {
+            cursor_rules: vec![pb::SelectedCursorRule { rule: Some(padded) }],
+            ..Default::default()
+        };
+        assert_eq!(workspace, clean);
+        assert_eq!(context::render_selection(&selected, vec![]).unwrap(), clean);
+        assert!(clean.contains("type=\"file_globbed\""));
+        assert_eq!(clean.matches("<glob>").count(), patterns.len());
+    }
+}
+
+#[test]
 fn blank_scopes_cannot_expose_a_disabled_skill_as_a_global_rule() {
     for mut rule in [
         pb::CursorRule {

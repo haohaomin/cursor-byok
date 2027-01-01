@@ -2,7 +2,10 @@
 use crate::{
     cursor::{
         checkpoint::SavedInputs,
-        compile::{normalize_replay_hooks, RuntimeAction},
+        client_path,
+        compile::{
+            inline_selections, normalize_replay_hooks, project_replay_selection, RuntimeAction,
+        },
         protocol::{events, input_ids, proto::agent::v1 as pb},
         services::blob_sync::{ReplayBlobIds, ReplayFormat},
         transport::TransportHandle,
@@ -20,10 +23,12 @@ use std::{
 #[derive(Clone, Default)]
 pub(crate) struct Inputs(Arc<Mutex<State>>);
 
+type ChildNotes = Vec<(String, BlobId)>;
+
 #[derive(Default)]
 struct State {
     seen: HashSet<String>,
-    idless_children: HashMap<(u64, BlobId), HashSet<Vec<BlobId>>>,
+    idless_children: HashMap<(u64, BlobId), HashSet<ChildNotes>>,
     injected_users: HashSet<String>,
     pending: HashMap<String, PendingInput>,
     saved: SavedInputs,
@@ -40,7 +45,7 @@ impl State {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ChildInput {
     instruction: BlobId,
-    notes: Vec<(String, BlobId)>,
+    notes: ChildNotes,
 }
 
 // After TurnEnded the transport itself handles KV replies. It cannot wait
@@ -49,6 +54,7 @@ pub(super) struct ChildInput {
 pub(super) fn idless_child_input(
     action: &pb::UserMessageAction,
     ids: &ReplayBlobIds,
+    inherited_mode: i32,
 ) -> Option<ChildInput> {
     let user = action.user_message.as_ref()?;
     if !user.message_id.is_empty() {
@@ -59,6 +65,7 @@ pub(super) fn idless_child_input(
         &action.prepend_user_messages,
         action.trailing_conversation_history.as_ref(),
         ids,
+        inherited_mode,
     )
 }
 
@@ -68,9 +75,15 @@ pub(super) fn child_message(
     prepended: &[pb::UserMessage],
     trailing: Option<&pb::ConversationHistory>,
     ids: &ReplayBlobIds,
+    inherited_mode: i32,
 ) -> Option<ChildInput> {
     let mut user = user.clone();
     user.message_id.clear();
+    // The same turn may be redelivered without its mode. Resolve that
+    // omission only on the comparison copy, preserving explicit switches.
+    if user.mode == pb::AgentMode::Unspecified as i32 {
+        user.mode = inherited_mode;
+    }
     let messages: Vec<_> = input_ids::trailing_messages(trailing).cloned().collect();
     let mut input = pb::UserMessageAction {
         user_message: Some(user),
@@ -82,6 +95,23 @@ pub(super) fn child_message(
         ..Default::default()
     };
     input.retain_unconfirmed(|_| false);
+    // A reference can precede its inline copy, even in another bubble.
+    // Register the raw-to-decoded mapping before comparing either one.
+    for text in input
+        .user_message
+        .iter()
+        .chain(&input.prepend_user_messages)
+        .filter_map(|m| m.selected_context.as_ref())
+        .flat_map(inline_selections)
+    {
+        if let Some(decoded) = text.strip_prefix('\u{feff}') {
+            ids.remember(
+                ReplayFormat::Text,
+                BlobId::digest(text.as_bytes()),
+                BlobId::digest(decoded.as_bytes()),
+            );
+        }
+    }
     for (index, message) in input
         .user_message
         .iter_mut()
@@ -97,6 +127,10 @@ pub(super) fn child_message(
         normalize_replay_hooks(&mut message.hook_additional_contexts);
         message.rich_text = None;
         message.rich_text_blob_id = None;
+        // Agent Host can attach the pre-turn snapshot after composing the
+        // message. A new Run selects its branch via AgentRunRequest, not this
+        // per-bubble reference on a redelivery to the same child.
+        message.conversation_state_blob_id.clear();
         // A committed injection is marked as a steer for the Cursor UI.
         // Its original request may not have had that flag or empty fields.
         message.turn_steer = None;
@@ -164,7 +198,10 @@ pub(super) fn child_message(
                 || !note.hook_additional_contexts.is_empty()
                 || note.selected_context.is_some()
         })
-        .map(|note| {
+        .map(|mut note| {
+            // A prepended note supplies context. Only the current instruction
+            // selects the mode for this turn.
+            note.mode = pb::AgentMode::Unspecified as i32;
             let digest = BlobId::digest(&note.encode_to_vec());
             (note.message_id, digest)
         })
@@ -231,6 +268,16 @@ fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &ReplayBlobIds
         image.uuid.clear();
         image.dimension = None;
     }
+    // Task file references can pick up a display UUID and basename on
+    // redelivery. Keep alternate names and all embedded media intact.
+    for video in &mut selected.selected_videos {
+        if video.data_or_blob_id.is_none() && !video.path.trim().is_empty() {
+            video.uuid.clear();
+            if video.filename == client_path::file_name(&video.path) {
+                video.filename.clear();
+            }
+        }
+    }
     for pr in &mut selected.selected_pull_requests {
         let id = review_id(ids, ReplayFormat::PullRequest, pr.blob_id.take(), pr, |p| {
             &mut p.folder_path
@@ -249,49 +296,56 @@ fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &ReplayBlobIds
             ..Default::default()
         };
     }
-    if let std::borrow::Cow::Owned(key) = crate::cursor::client_path::selection_key(selected) {
+    if let std::borrow::Cow::Owned(key) = client_path::selection_key(selected) {
         *selected = key;
     }
-    // The rendered listing only uses child names and commands omit the
-    // source file. Their complete paths are still in the wire comparison.
-    for root in selected
-        .folders
-        .iter_mut()
-        .filter_map(|folder| folder.directory_tree.as_mut())
-    {
-        normalize_subdirectories(root);
+    project_replay_selection(selected);
+    // Preserve the full directory snapshots, command sources and attachment
+    // references. Display labels and link UUIDs do not identify new content.
+    for folder in &mut selected.folders {
+        // Match folder::compile without truncating the snapshot to its visible listing.
+        if folder.relative_path.as_deref() == Some("") {
+            folder.relative_path = None;
+        }
+        if let Some(root) = &mut folder.directory_tree {
+            if root.abs_path == folder.path {
+                root.abs_path.clear();
+            }
+            normalize_directory(root);
+        }
     }
     for command in &mut selected.cursor_commands {
-        if let Some(path) = command
+        command.display_name = None;
+        command.full_path = command
             .full_path
-            .as_deref()
-            .and_then(crate::cursor::client_path::windows_key)
-        {
-            command.full_path = Some(path);
-        }
+            .take()
+            .filter(|path| !path.is_empty())
+            .map(|path| client_path::windows_key(&path).unwrap_or(path));
+    }
+    for link in &mut selected.external_links {
+        link.uuid.clear();
     }
     if let Some(pb::invocation_context::Data::IdeState(ide)) = selected
         .invocation_context
         .as_mut()
         .and_then(|context| context.data.as_mut())
     {
+        // IDE activity is not a new instruction. Keep the ordered file lists
+        // and workspace names, independent of cursor and command state.
+        ide.currently_viewed_prs.clear();
         for file in ide
             .visible_files
             .iter_mut()
             .chain(&mut ide.recently_viewed_files)
         {
-            if let Some(name) = file
-                .relative_path
-                .as_deref()
-                .and_then(|name| crate::cursor::client_path::relative_key(&file.path, name))
-            {
-                file.relative_path = Some(name);
-            }
-            if let Some(key) = crate::cursor::client_path::windows_key(&file.path) {
-                file.path = key;
-            }
-            file.cursor_position = None;
-            file.total_lines = 0;
+            let (path, relative) = client_path::ide_paths(file);
+            *file = pb::invocation_context::ide_state::File {
+                path: client_path::comparison_key(path).into_owned(),
+                relative_path: relative.map(|name| {
+                    client_path::relative_key(path, name).unwrap_or_else(|| name.to_owned())
+                }),
+                ..Default::default()
+            };
         }
         if *ide == pb::invocation_context::IdeState::default() {
             selected.invocation_context = None;
@@ -316,7 +370,7 @@ fn review_id<T: Message>(
     }
     let original = BlobId::digest(&value.encode_to_vec());
     let field = path(value);
-    if let Some(key) = crate::cursor::client_path::windows_key(field).filter(|key| key != field) {
+    if let Some(key) = client_path::windows_key(field).filter(|key| key != field) {
         *field = key;
         let projected = BlobId::digest(&value.encode_to_vec());
         ids.remember(format, original, projected.clone());
@@ -325,12 +379,21 @@ fn review_id<T: Message>(
     Some(original)
 }
 
-fn normalize_subdirectories(root: &mut pb::LsDirectoryTreeNode) {
+fn normalize_directory(root: &mut pb::LsDirectoryTreeNode) {
+    // folder::list sorts siblings by name and never includes terminal activity.
+    for file in &mut root.children_files {
+        file.terminal_metadata = None;
+    }
+    root.children_files
+        .sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    root.children_dirs.sort_by(|a, b| {
+        client_path::file_name(&a.abs_path).cmp(client_path::file_name(&b.abs_path))
+    });
     for child in &mut root.children_dirs {
-        if let Some(path) = crate::cursor::client_path::windows_key(&child.abs_path) {
+        if let Some(path) = client_path::windows_key(&child.abs_path) {
             child.abs_path = path;
         }
-        normalize_subdirectories(child);
+        normalize_directory(child);
     }
 }
 
@@ -341,13 +404,12 @@ pub(crate) struct PendingInput {
 
 impl Inputs {
     pub(super) fn remember_child_input(&self, owner: u64, input: ChildInput) {
-        let notes = input.notes.into_iter().map(|(_, digest)| digest).collect();
         self.0
             .lock()
             .idless_children
             .entry((owner, input.instruction))
             .or_default()
-            .insert(notes);
+            .insert(input.notes);
     }
 
     pub(super) fn has_child_input(&self, owner: u64, input: &ChildInput) -> bool {
@@ -358,25 +420,24 @@ impl Inputs {
         else {
             return false;
         };
-        // All delivered notes must still match in order. Only a known
-        // bubble can be extra. A new note ID always changes the instruction.
+        // A confirmed note is filtered by ID before delivery. Compare it by
+        // that same ID here, or a changed copy can replay the question alone.
+        // Unconfirmed and anonymous notes still require the original digest.
         batches.iter().any(|batch| {
-            if batch.len() == input.notes.len() {
-                return batch
-                    .iter()
-                    .eq(input.notes.iter().map(|(_, digest)| digest));
-            }
             if batch.len() > input.notes.len() {
                 return false;
             }
             let mut expected = batch.iter().peekable();
-            for (id, digest) in &input.notes {
-                if expected.next_if_eq(&digest).is_some() {
+            for note in &input.notes {
+                if expected.next_if_eq(&note).is_some() {
                     continue;
                 }
+                let id = &note.0;
                 if id.is_empty() || !state.saved.has_bubble(id) && !state.contains_user(id) {
                     return false;
                 }
+                // A known extra bubble must not change the order of the batch.
+                expected.next_if(|(original, _)| original == id);
             }
             expected.next().is_none()
         })
@@ -548,6 +609,7 @@ mod tests {
                 &[],
                 Some(&tail),
                 &ReplayBlobIds::default(),
+                0,
             )
             .unwrap()
         };
@@ -562,7 +624,7 @@ mod tests {
     #[test]
     fn child_retry_ignores_delivery_markers_but_keeps_sender_and_prompt_identity() {
         let ids = ReplayBlobIds::default();
-        let key = |user: &pb::UserMessage| child_message(user, &[], None, &ids).unwrap();
+        let key = |user: &pb::UserMessage| child_message(user, &[], None, &ids, 0).unwrap();
         let mut user = pb::UserMessage {
             text: "follow up".into(),
             ..Default::default()
@@ -597,7 +659,7 @@ mod tests {
     fn child_retry_compares_empty_reminders_and_note_metadata_like_the_question() {
         let ids = ReplayBlobIds::default();
         let key = |user: &pb::UserMessage| {
-            child_message(user, std::slice::from_ref(user), None, &ids).unwrap()
+            child_message(user, std::slice::from_ref(user), None, &ids, 0).unwrap()
         };
         let mut user = pb::UserMessage {
             text: "review".into(),
@@ -617,10 +679,34 @@ mod tests {
     }
 
     #[test]
+    fn child_retry_only_takes_the_mode_from_the_current_instruction() {
+        use pb::AgentMode::{Agent, Ask, Plan, Unspecified};
+        let ids = ReplayBlobIds::default();
+        let key = |mode, note_mode, text: &str| {
+            let user = pb::UserMessage {
+                text: "edit".into(),
+                mode: mode as i32,
+                ..Default::default()
+            };
+            let note = pb::UserMessage {
+                text: text.into(),
+                mode: note_mode as i32,
+                ..Default::default()
+            };
+            child_message(&user, &[note], None, &ids, Agent as i32).unwrap()
+        };
+        let sent = key(Agent, Plan, "context");
+        assert_eq!(sent, key(Agent, Unspecified, "context"));
+        assert_eq!(sent, key(Unspecified, Ask, "context"));
+        assert_ne!(sent, key(Ask, Plan, "context"));
+        assert_ne!(sent, key(Agent, Plan, "edited"));
+    }
+
+    #[test]
     fn child_retry_trims_ordinary_notes_without_reinterpreting_other_text() {
         let ids = ReplayBlobIds::default();
         let key = |user: &pb::UserMessage, notes: &[pb::UserMessage]| {
-            child_message(user, notes, None, &ids).unwrap()
+            child_message(user, notes, None, &ids, 0).unwrap()
         };
         let user = pb::UserMessage::default();
         let note = |text: &str| pb::UserMessage {
@@ -675,7 +761,7 @@ mod tests {
                     .collect(),
                 ..Default::default()
             };
-            child_message(&user, std::slice::from_ref(&user), None, &ids).unwrap()
+            child_message(&user, std::slice::from_ref(&user), None, &ids, 0).unwrap()
         };
         let first = key(&["one", "two"], "original");
         assert_eq!(first, key(&[" one", "\u{feff}", "two\n"], "replay"));
@@ -703,7 +789,7 @@ mod tests {
                 prepend_user_messages: vec![message],
                 ..Default::default()
             };
-            idless_child_input(&action, &ids).unwrap()
+            idless_child_input(&action, &ids, 0).unwrap()
         };
         let one = "\u{feff}review";
         let two = "\u{feff}\u{feff}review";
@@ -754,7 +840,7 @@ mod tests {
             ..Default::default()
         };
         let ids = ReplayBlobIds::default();
-        let original = idless_child_input(&action, &ids).unwrap();
+        let original = idless_child_input(&action, &ids, 0).unwrap();
         inputs.remember_child_input(1, original.clone());
         for user in action
             .user_message
@@ -764,12 +850,12 @@ mod tests {
             user.text_blob_id = Some(BlobId::digest(user.text.as_bytes()).as_bytes().to_vec());
             user.text.clear();
         }
-        let replay = idless_child_input(&action, &ids).unwrap();
+        let replay = idless_child_input(&action, &ids, 0).unwrap();
         assert_eq!(original, replay);
         assert!(inputs.has_child_input(1, &replay));
         assert!(!inputs.has_child_input(2, &replay));
         action.prepend_user_messages.clear();
-        assert!(!inputs.has_child_input(1, &idless_child_input(&action, &ids).unwrap()));
+        assert!(!inputs.has_child_input(1, &idless_child_input(&action, &ids, 0).unwrap()));
     }
 
     #[test]
@@ -787,7 +873,7 @@ mod tests {
                     ..Default::default()
                 });
             }
-            idless_child_input(&action, &ReplayBlobIds::default()).unwrap()
+            idless_child_input(&action, &ReplayBlobIds::default(), 0).unwrap()
         };
         inputs.remember_child_input(1, key(&["a", "b"]));
         let saved_id = input_ids::user_message_id("user-message:first", &["a", "b", "older"]);
@@ -808,6 +894,34 @@ mod tests {
     }
 
     #[test]
+    fn changed_note_copies_match_by_id_only_on_the_branch_that_accepted_them() {
+        let inputs = Inputs::default();
+        let key = |text: &str| {
+            child_message(
+                &pb::UserMessage::default(),
+                &[pb::UserMessage {
+                    message_id: "note".into(),
+                    text: text.into(),
+                    ..Default::default()
+                }],
+                None,
+                &ReplayBlobIds::default(),
+                0,
+            )
+            .unwrap()
+        };
+        inputs.remember_child_input(1, key("original"));
+        let retry = key("changed");
+        assert!(!inputs.has_child_input(1, &retry));
+        let id = input_ids::user_message_id("user-message:first", &["note"]);
+        inputs.restore(&[saved(&id)], &[]);
+        assert!(inputs.has_child_input(1, &retry));
+        assert!(!inputs.has_child_input(2, &retry));
+        inputs.restore(&[], &[]);
+        assert!(!inputs.has_child_input(1, &retry));
+    }
+
+    #[test]
     fn repeated_note_copies_do_not_change_a_child_retry() {
         let ids = ReplayBlobIds::default();
         let mut action = pb::UserMessageAction {
@@ -822,15 +936,39 @@ mod tests {
             }],
             ..Default::default()
         };
-        let original = idless_child_input(&action, &ids).unwrap();
+        let original = idless_child_input(&action, &ids, 0).unwrap();
         let mut pending = action.prepend_user_messages[0].clone();
         pending.text_blob_id = Some(BlobId::digest(b"first").as_bytes().to_vec());
         pending.text.clear();
         action.prepend_user_messages.insert(0, pending);
-        assert_eq!(idless_child_input(&action, &ids).unwrap(), original);
+        assert_eq!(idless_child_input(&action, &ids, 0).unwrap(), original);
         action.prepend_user_messages[0].text_blob_id =
             Some(BlobId::digest(b"edit").as_bytes().to_vec());
-        assert_ne!(idless_child_input(&action, &ids).unwrap(), original);
+        assert_ne!(idless_child_input(&action, &ids, 0).unwrap(), original);
+    }
+
+    #[test]
+    fn child_retry_can_supply_the_bom_text_after_its_reference() {
+        use pb::extra_context_entry::DataOrBlobId::{BlobId as Reference, Data};
+        let key = |entries: Vec<_>| {
+            child_selection(Some(pb::SelectedContext {
+                extra_context_entries: entries
+                    .into_iter()
+                    .map(|data_or_blob_id| pb::ExtraContextEntry {
+                        data_or_blob_id: Some(data_or_blob_id),
+                    })
+                    .collect(),
+                ..Default::default()
+            }))
+            .unwrap()
+        };
+        let text = "\u{feff}intro";
+        let reference = Reference(BlobId::digest(text.as_bytes()).as_bytes().to_vec());
+        let inline = Data(text.into());
+        let first = key(vec![inline.clone()]);
+        assert_eq!(key(vec![reference.clone(), inline.clone()]), first);
+        assert_eq!(key(vec![inline, reference]), first);
+        assert_ne!(key(vec![Data(format!("\u{feff}{text}"))]), first);
     }
 
     #[test]
@@ -876,6 +1014,7 @@ mod tests {
                 ..Default::default()
             },
             &ReplayBlobIds::default(),
+            0,
         )
     }
 
@@ -988,7 +1127,7 @@ mod tests {
                 }],
                 ..Default::default()
             });
-            idless_child_input(&user, &ReplayBlobIds::default()).unwrap()
+            idless_child_input(&user, &ReplayBlobIds::default(), 0).unwrap()
         };
         assert_eq!(key("a.rs", 4), key("a.rs", 6));
         assert_ne!(key("a.rs", 4), key("b.rs", 4));

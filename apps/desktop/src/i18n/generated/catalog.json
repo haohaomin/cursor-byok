@@ -71,7 +71,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 434,
+          "line": 435,
           "column": 16
         },
         {
@@ -206,7 +206,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 408,
+          "line": 409,
           "column": 105
         },
         {
@@ -310,7 +310,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 535,
+          "line": 536,
           "column": 21
         }
       ]
@@ -379,7 +379,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 372,
+          "line": 373,
           "column": 15
         }
       ]
@@ -394,7 +394,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 431,
+          "line": 432,
           "column": 27
         }
       ]
@@ -498,7 +498,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 396,
+          "line": 397,
           "column": 55
         }
       ]
@@ -658,7 +658,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 248,
+          "line": 249,
           "column": 33
         }
       ]
@@ -692,7 +692,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 524,
+          "line": 525,
           "column": 26
         }
       ]
@@ -1184,7 +1184,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 166,
+          "line": 167,
           "column": 11
         }
       ]
@@ -1245,7 +1245,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 337,
+          "line": 338,
           "column": 23
         }
       ]
@@ -1319,8 +1319,13 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 72,
+          "column": 18
+        },
+        {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 530,
+          "line": 531,
           "column": 59
         }
       ]
@@ -1370,17 +1375,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 205,
+          "line": 206,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 413,
+          "line": 414,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 442,
+          "line": 443,
           "column": 58
         }
       ]
@@ -1622,7 +1627,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 498,
+          "line": 499,
           "column": 43
         }
       ]
@@ -1644,7 +1649,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 241,
+          "line": 242,
           "column": 20
         },
         {
@@ -1654,7 +1659,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 396,
+          "line": 397,
           "column": 42
         }
       ]
@@ -1666,7 +1671,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 293,
+          "line": 294,
           "column": 15
         }
       ]
@@ -1695,7 +1700,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 561,
+          "line": 563,
           "column": 24
         }
       ]
@@ -1728,7 +1733,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 519,
+          "line": 520,
           "column": 122
         }
       ]
@@ -1790,6 +1795,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 282,
           "column": 42
+        }
+      ]
+    },
+    "2557dc0f6a2b7914": {
+      "source": "永久清理全部本地会话？",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 76,
+          "column": 14
         }
       ]
     },
@@ -1902,6 +1919,18 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 148,
           "column": 43
+        }
+      ]
+    },
+    "29dd96357b11fde8": {
+      "source": "清理前可查看会话数量和内容大小。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 69,
+          "column": 15
         }
       ]
     },
@@ -2038,7 +2067,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 499,
+          "line": 500,
           "column": 70
         },
         {
@@ -2068,12 +2097,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 404,
+          "line": 405,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 552,
+          "line": 554,
           "column": 22
         },
         {
@@ -2084,7 +2113,7 @@
         {
           "file": "shared/ui/ConfirmDialog.tsx",
           "line": 4,
-          "column": 112
+          "column": 129
         },
         {
           "file": "shared/ui/Modal.tsx",
@@ -2243,7 +2272,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 321,
+          "line": 322,
           "column": 15
         }
       ]
@@ -2550,7 +2579,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 476,
+          "line": 477,
           "column": 27
         }
       ]
@@ -2659,7 +2688,7 @@
         {
           "file": "shared/ui/ConfirmDialog.tsx",
           "line": 4,
-          "column": 136
+          "column": 153
         }
       ]
     },
@@ -2702,7 +2731,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 563,
+          "line": 565,
           "column": 42
         }
       ]
@@ -2719,7 +2748,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 463,
+          "line": 464,
           "column": 32
         }
       ]
@@ -2777,7 +2806,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 544,
+          "line": 545,
           "column": 14
         }
       ]
@@ -2823,7 +2852,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 476,
+          "line": 477,
           "column": 39
         }
       ]
@@ -2840,7 +2869,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 352,
+          "line": 353,
           "column": 15
         }
       ]
@@ -2968,12 +2997,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 483,
+          "line": 484,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 495,
+          "line": 496,
           "column": 26
         }
       ]
@@ -3094,7 +3123,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 499,
+          "line": 500,
           "column": 80
         },
         {
@@ -3123,7 +3152,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 221,
+          "line": 222,
           "column": 68
         }
       ]
@@ -3135,7 +3164,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 380,
+          "line": 381,
           "column": 66
         }
       ]
@@ -3349,7 +3378,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 383,
+          "line": 384,
           "column": 7
         }
       ]
@@ -3361,7 +3390,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 519,
+          "line": 520,
           "column": 34
         }
       ]
@@ -3546,7 +3575,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 412,
+          "line": 413,
           "column": 57
         },
         {
@@ -3588,7 +3617,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 241,
+          "line": 242,
           "column": 60
         },
         {
@@ -3688,7 +3717,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 498,
+          "line": 499,
           "column": 12
         }
       ]
@@ -3712,7 +3741,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 221,
+          "line": 222,
           "column": 46
         }
       ]
@@ -3848,7 +3877,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 129,
+          "line": 130,
           "column": 15
         }
       ]
@@ -3994,7 +4023,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 402,
+          "line": 403,
           "column": 26
         }
       ]
@@ -4127,7 +4156,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 469,
+          "line": 470,
           "column": 78
         }
       ]
@@ -4209,7 +4238,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 473,
+          "line": 474,
           "column": 21
         }
       ]
@@ -4331,7 +4360,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 491,
+          "line": 492,
           "column": 7
         }
       ]
@@ -4407,7 +4436,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 457,
+          "line": 458,
           "column": 47
         },
         {
@@ -4722,7 +4751,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 185,
+          "line": 186,
           "column": 13
         },
         {
@@ -4739,7 +4768,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 826,
+          "line": 834,
           "column": 43
         }
       ]
@@ -4937,6 +4966,18 @@
         }
       ]
     },
+    "680757eb424b88e2": {
+      "source": "估算包含消息、检查点、附件和生成的图片。实际释放空间可能不同。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 89,
+          "column": 17
+        }
+      ]
+    },
     "68102220092c1f0f": {
       "source": "详细记录已清理",
       "kind": "text",
@@ -4944,7 +4985,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 248,
+          "line": 249,
           "column": 50
         }
       ]
@@ -5161,7 +5202,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 241,
+          "line": 242,
           "column": 47
         },
         {
@@ -5246,12 +5287,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 412,
+          "line": 413,
           "column": 69
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 530,
+          "line": 531,
           "column": 46
         },
         {
@@ -5322,6 +5363,18 @@
           "file": "features/aliases/AliasesPage.tsx",
           "line": 113,
           "column": 182
+        }
+      ]
+    },
+    "6dd1064f28107a4f": {
+      "source": "本地会话和检查点已清理",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 54,
+          "column": 15
         }
       ]
     },
@@ -5460,7 +5513,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 392,
+          "line": 393,
           "column": 16
         }
       ]
@@ -5580,7 +5633,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 509,
+          "line": 510,
           "column": 26
         }
       ]
@@ -5662,7 +5715,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 821,
+          "line": 829,
           "column": 43
         }
       ]
@@ -5710,7 +5763,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 553,
+          "line": 555,
           "column": 23
         }
       ]
@@ -5722,7 +5775,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 534,
+          "line": 535,
           "column": 31
         }
       ]
@@ -5777,7 +5830,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 314,
+          "line": 315,
           "column": 83
         }
       ]
@@ -5879,7 +5932,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 426,
+          "line": 427,
           "column": 36
         },
         {
@@ -5938,7 +5991,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 713,
+          "line": 721,
           "column": 21
         }
       ]
@@ -5962,7 +6015,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 214,
+          "line": 215,
           "column": 25
         }
       ]
@@ -6004,7 +6057,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 519,
+          "line": 520,
           "column": 20
         }
       ]
@@ -6192,7 +6245,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 531,
+          "line": 532,
           "column": 32
         }
       ]
@@ -6319,7 +6372,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 472,
+          "line": 473,
           "column": 22
         }
       ]
@@ -6338,6 +6391,18 @@
           "file": "features/calls/CallTable.tsx",
           "line": 91,
           "column": 15
+        }
+      ]
+    },
+    "8d4de09edd4505c7": {
+      "source": "本地会话和检查点",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 68,
+          "column": 16
         }
       ]
     },
@@ -6477,7 +6542,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 444,
+          "line": 445,
           "column": 18
         }
       ]
@@ -6573,6 +6638,18 @@
         }
       ]
     },
+    "931877bee955d9e0": {
+      "source": "我了解此操作无法撤销",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 92,
+          "column": 88
+        }
+      ]
+    },
     "937a84e97b56d5c6": {
       "source": "冷却截止时间未知",
       "kind": "text",
@@ -6604,7 +6681,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 533,
+          "line": 534,
           "column": 31
         }
       ]
@@ -6797,7 +6874,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 161,
+          "line": 162,
           "column": 21
         }
       ]
@@ -6952,7 +7029,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 342,
+          "line": 343,
           "column": 15
         }
       ]
@@ -6981,7 +7058,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 347,
+          "line": 348,
           "column": 15
         }
       ]
@@ -6993,12 +7070,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 207,
+          "line": 208,
           "column": 9
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 493,
+          "line": 494,
           "column": 9
         }
       ]
@@ -7053,7 +7130,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 186,
+          "line": 187,
           "column": 13
         }
       ]
@@ -7065,7 +7142,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 532,
+          "line": 533,
           "column": 30
         }
       ]
@@ -7091,7 +7168,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 340,
+          "line": 341,
           "column": 22
         },
         {
@@ -7108,7 +7185,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 480,
+          "line": 481,
           "column": 26
         }
       ]
@@ -7144,7 +7221,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 198,
+          "line": 199,
           "column": 34
         }
       ]
@@ -7260,6 +7337,18 @@
         }
       ]
     },
+    "a2142839ea8cc71f": {
+      "source": "清理全部本地会话",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 79,
+          "column": 21
+        }
+      ]
+    },
     "a2c0a92a60a448b1": {
       "source": "无法确认回复属于哪次调用。",
       "kind": "text",
@@ -7329,7 +7418,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 405,
+          "line": 406,
           "column": 133
         },
         {
@@ -7389,7 +7478,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 382,
+          "line": 383,
           "column": 7
         }
       ]
@@ -7499,7 +7588,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 187,
+          "line": 188,
           "column": 11
         }
       ]
@@ -7523,7 +7612,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 519,
+          "line": 520,
           "column": 72
         }
       ]
@@ -7677,7 +7766,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 519,
+          "line": 520,
           "column": 82
         }
       ]
@@ -7766,12 +7855,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 143,
+          "line": 144,
           "column": 7
         },
         {
           "file": "shared/api.ts",
-          "line": 790,
+          "line": 798,
           "column": 43
         }
       ]
@@ -7863,12 +7952,12 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 243,
+          "line": 244,
           "column": 59
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 244,
+          "line": 245,
           "column": 10
         },
         {
@@ -7908,7 +7997,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 532,
+          "line": 533,
           "column": 127
         },
         {
@@ -7983,12 +8072,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 154,
+          "line": 155,
           "column": 10
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 159,
+          "line": 160,
           "column": 14
         }
       ]
@@ -8053,12 +8142,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 212,
+          "line": 213,
           "column": 7
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 522,
+          "line": 523,
           "column": 70
         }
       ]
@@ -8106,7 +8195,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 210,
+          "line": 211,
           "column": 11
         }
       ]
@@ -8209,7 +8298,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 380,
+          "line": 381,
           "column": 45
         }
       ]
@@ -8247,7 +8336,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 527,
+          "line": 528,
           "column": 22
         }
       ]
@@ -8507,6 +8596,18 @@
         }
       ]
     },
+    "badc46c3bc24b1ad": {
+      "source": "删除 BYOK 的全部本地会话、分支和图片副本。旧会话可能无法续接或回滚。此操作不会删除 Cursor 客户端的历史。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 90,
+          "column": 13
+        }
+      ]
+    },
     "baff6c144180b185": {
       "source": "连通性测试完成：成功 {successful}，失败 {failed}",
       "kind": "template",
@@ -8549,7 +8650,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 529,
+          "line": 530,
           "column": 17
         }
       ]
@@ -8654,7 +8755,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 221,
+          "line": 222,
           "column": 83
         }
       ]
@@ -8721,6 +8822,18 @@
         }
       ]
     },
+    "c0333e508506075d": {
+      "source": "会话正在使用或数据已变化。请结束任务后重新预览。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 57,
+          "column": 11
+        }
+      ]
+    },
     "c068e016efd64a5f": {
       "source": "搜索子代理",
       "kind": "text",
@@ -8757,7 +8870,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 499,
+          "line": 500,
           "column": 45
         }
       ]
@@ -8848,7 +8961,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 209,
+          "line": 210,
           "column": 11
         }
       ]
@@ -9039,8 +9152,20 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 792,
+          "line": 800,
           "column": 86
+        }
+      ]
+    },
+    "cb11a2b2b636de72": {
+      "source": "保留模型配置、统计和追踪记录。旧调用与会话的关联将移除。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 91,
+          "column": 17
         }
       ]
     },
@@ -9097,7 +9222,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 215,
+          "line": 216,
           "column": 9
         }
       ]
@@ -9229,12 +9354,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 390,
+          "line": 391,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 398,
+          "line": 399,
           "column": 30
         }
       ]
@@ -9246,8 +9371,24 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 428,
+          "line": 429,
           "column": 21
+        }
+      ]
+    },
+    "d054f502f7854a40": {
+      "source": "{count} 个会话 · {checkpoints} 个检查点 · 约 {size}",
+      "kind": "template",
+      "placeholders": [
+        "count",
+        "checkpoints",
+        "size"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 84,
+          "column": 18
         }
       ]
     },
@@ -9373,12 +9514,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 404,
+          "line": 405,
           "column": 42
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 405,
+          "line": 406,
           "column": 14
         }
       ]
@@ -9472,6 +9613,18 @@
         }
       ]
     },
+    "d4481ea4abf66823": {
+      "source": "没有可清理的本地会话",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 33,
+          "column": 17
+        }
+      ]
+    },
     "d4515111938cfdfa": {
       "source": "{bytes} / {limit} UTF-8 字节",
       "kind": "template",
@@ -9559,7 +9712,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 523,
+          "line": 524,
           "column": 44
         }
       ]
@@ -9722,7 +9875,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 426,
+          "line": 427,
           "column": 25
         },
         {
@@ -9816,7 +9969,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 575,
+          "line": 577,
           "column": 30
         },
         {
@@ -10224,6 +10377,18 @@
         }
       ]
     },
+    "e52e443318227050": {
+      "source": "预览会话清理",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ConversationStorageRow.tsx",
+          "line": 72,
+          "column": 30
+        }
+      ]
+    },
     "e5853bfedd9e016a": {
       "source": "没有非零用量时段（0/{total}；平均线为 0）",
       "kind": "template",
@@ -10262,7 +10427,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 221,
+          "line": 222,
           "column": 17
         }
       ]
@@ -10482,7 +10647,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 387,
+          "line": 388,
           "column": 26
         }
       ]
@@ -10506,7 +10671,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 165,
+          "line": 166,
           "column": 11
         }
       ]
@@ -10554,7 +10719,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 457,
+          "line": 458,
           "column": 35
         }
       ]
@@ -10684,7 +10849,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 448,
+          "line": 449,
           "column": 16
         }
       ]
@@ -10977,7 +11142,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 280,
+          "line": 281,
           "column": 32
         }
       ]
@@ -11001,12 +11166,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 170,
+          "line": 171,
           "column": 14
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 243,
+          "line": 244,
           "column": 71
         },
         {
@@ -11025,7 +11190,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 484,
+          "line": 485,
           "column": 21
         }
       ]
@@ -11176,7 +11341,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 414,
+          "line": 415,
           "column": 21
         }
       ]
@@ -11188,7 +11353,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 190,
+          "line": 191,
           "column": 20
         },
         {
@@ -11205,7 +11370,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 508,
+          "line": 509,
           "column": 23
         }
       ]
@@ -11234,7 +11399,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 221,
+          "line": 222,
           "column": 19
         },
         {
@@ -11277,12 +11442,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 205,
+          "line": 206,
           "column": 7
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 530,
+          "line": 531,
           "column": 29
         }
       ]
@@ -11408,7 +11573,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 280,
+          "line": 281,
           "column": 45
         }
       ]
@@ -11509,7 +11674,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 564,
+          "line": 566,
           "column": 38
         }
       ]
@@ -11578,7 +11743,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 405,
+          "line": 406,
           "column": 121
         },
         {
@@ -11607,17 +11772,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 206,
+          "line": 207,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 427,
+          "line": 428,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 443,
+          "line": 444,
           "column": 58
         }
       ]

@@ -729,3 +729,434 @@ async fn tool_output_is_stored_once_and_cleanup_only_reclaims_verified_duplicate
         history
     );
 }
+
+#[tokio::test]
+async fn conversation_storage_reclaims_branches_but_keeps_shared_trace_bytes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("storage.db");
+    let store = fixture(&path).await;
+    let conversation = ConversationId::new("conversation");
+    for id in ["first", "second"] {
+        let message = CanonicalMessage::text(id, Role::User, Origin::User, id);
+        let branch = store
+            .import_checkpoint(&conversation, &[message])
+            .await
+            .unwrap();
+        store.save_cursor_checkpoint(branch, b"view").await.unwrap();
+    }
+    for id in ["conversation", "metadata-only"] {
+        store
+            .update_conversation_metadata(&id.into(), Some(id), false, &[])
+            .await
+            .unwrap();
+    }
+    let shared = store.put_blob(b"trace and history", &[]).await.unwrap();
+    store
+        .link_cursor_trace_artifact(
+            "trace",
+            "shared",
+            "byok_server",
+            &shared,
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+    let parent = store
+        .put_blob(
+            &vec![1; LARGE_BYTES],
+            &[BlobEdge {
+                child: shared.clone(),
+                field_name: "child".into(),
+            }],
+        )
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO generated_images(conversation_id,mime_type,data) VALUES('conversation','image/png',X'0102')").execute(store.pool()).await.unwrap();
+    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let before = file_bytes(&path);
+    let preview = store.conversation_storage().await.unwrap();
+    assert_eq!(
+        (preview.conversation_count, preview.checkpoint_count),
+        (1, 3)
+    );
+    let messages: i64 =
+        sqlx::query_scalar("SELECT SUM(length(CAST(payload_json AS BLOB))) FROM messages")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    assert_eq!(preview.content_bytes, messages + 8 + 2 + LARGE_BYTES as i64);
+    assert!(store.clear_conversations(preview).await.unwrap());
+    assert!(file_bytes(&path) + LARGE_BYTES as u64 / 2 < before);
+    assert!(store.conversation(&conversation).await.unwrap().is_none());
+    assert!(store
+        .conversation_metadata(&conversation)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(store
+        .conversation_metadata(&"metadata-only".into())
+        .await
+        .unwrap()
+        .is_some());
+    assert!(store.get_blob(&parent).await.unwrap().is_none());
+    assert_eq!(
+        store.get_blob(&shared).await.unwrap().unwrap(),
+        b"trace and history"
+    );
+    assert_eq!(
+        store.cursor_trace_artifacts("trace").await.unwrap().len(),
+        2
+    );
+    assert!(store.llm_call("call").await.unwrap().is_some());
+    assert_eq!(store.models().await.unwrap().len(), 1);
+    assert_eq!(store.conversation_storage().await.unwrap().content_bytes, 0);
+    assert!(sqlx::query("PRAGMA foreign_key_check")
+        .fetch_all(store.pool())
+        .await
+        .unwrap()
+        .is_empty());
+    store.clear_statistics_storage().await.unwrap();
+    assert!(store.get_blob(&shared).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn conversation_storage_rechecks_preview_and_rolls_back_the_whole_reset() {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let conversation = ConversationId::new("keep");
+    let message = CanonicalMessage::text("id", Role::User, Origin::User, "keep");
+    let checkpoint = store
+        .import_checkpoint(&conversation, std::slice::from_ref(&message))
+        .await
+        .unwrap();
+    let old = store.conversation_storage().await.unwrap();
+    let id = store.put_blob(b"aaa", &[]).await.unwrap();
+    assert!(!store.clear_conversations(old).await.unwrap());
+    let old = store.conversation_storage().await.unwrap();
+    store
+        .update_conversation_metadata(&conversation, Some("new"), false, &[])
+        .await
+        .unwrap();
+    assert!(!store.clear_conversations(old).await.unwrap());
+    let mut forged = store.conversation_storage().await.unwrap();
+    forged.content_bytes += 1;
+    assert!(!store.clear_conversations(forged).await.unwrap());
+    sqlx::query("CREATE TRIGGER fail BEFORE DELETE ON blobs BEGIN SELECT RAISE(ABORT,'expected cleanup failure'); END")
+        .execute(store.pool()).await.unwrap();
+    let original = store.conversation_storage().await.unwrap();
+    assert!(store.clear_conversations(original.clone()).await.is_err());
+    assert_eq!(
+        store.load_checkpoint_messages(checkpoint).await.unwrap(),
+        vec![message]
+    );
+    assert!(store
+        .conversation_metadata(&conversation)
+        .await
+        .unwrap()
+        .is_some());
+    assert!(store.get_blob(&id).await.unwrap().is_some());
+    sqlx::query("DROP TRIGGER fail")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    assert!(!store.clear_conversations(original).await.unwrap());
+    assert!(store
+        .clear_conversations(store.conversation_storage().await.unwrap())
+        .await
+        .unwrap());
+}
+
+#[tokio::test]
+async fn conversation_storage_only_reclaims_interrupted_runs_after_exclusive_reopen() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("interrupted.db");
+    let url = format!("sqlite://{}", path.display());
+    let owner = fixture(&path).await;
+    let id = ConversationId::new("conversation");
+    let head = owner.ensure_conversation(&id).await.unwrap();
+    sqlx::query(
+        "INSERT INTO runs(run_id,conversation_id,base_checkpoint_id,head_checkpoint_id,
+                          run_kind,status,created_at_ms,updated_at_ms)
+         VALUES ('run','conversation',?,?,'root','running',1,2)",
+    )
+    .bind(head.0)
+    .bind(head.0)
+    .execute(owner.pool())
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        "UPDATE conversations SET active_run_id='run';
+         UPDATE llm_calls SET status='running', finished_at_ms=NULL, duration_ms=NULL;",
+    )
+    .execute(owner.pool())
+    .await
+    .unwrap();
+    let original = owner.conversation(&id).await.unwrap();
+    let concurrent = Store::connect(&url).await.unwrap();
+    for store in [&owner, &concurrent] {
+        let preview = store.conversation_storage().await.unwrap();
+        assert!(!store.clear_conversations(preview).await.unwrap());
+        assert_eq!(store.conversation(&id).await.unwrap(), original);
+    }
+    concurrent.pool.close().await;
+    // Even recycling every pool connection during a long provider call
+    // must not let a second instance classify the live owner as interrupted.
+    let serving = owner.keep_database_open().await.unwrap();
+    owner.pool.close().await;
+    let concurrent = Store::connect(&url).await.unwrap();
+    let preview = concurrent.conversation_storage().await.unwrap();
+    assert!(!concurrent.clear_conversations(preview).await.unwrap());
+    concurrent.pool.close().await;
+    serving.close().await.unwrap();
+
+    let store = Store::connect(&url).await.unwrap();
+    let preview = store.conversation_storage().await.unwrap();
+    assert_eq!(store.conversation(&id).await.unwrap(), original);
+    let status = async || {
+        sqlx::query_scalar::<_, String>("SELECT status FROM llm_calls WHERE call_id='call'")
+            .fetch_one(store.pool())
+            .await
+            .unwrap()
+    };
+    assert_eq!(status().await, "running");
+    sqlx::query("CREATE TRIGGER reject_reset BEFORE DELETE ON runs BEGIN SELECT RAISE(ABORT,'stop reset'); END")
+        .execute(store.pool()).await.unwrap();
+    // The schema write invalidates the first preview. A fresh confirmation
+    // reaches the failing DELETE and must roll back the call status as well.
+    assert!(!store.clear_conversations(preview).await.unwrap());
+    let preview = store.conversation_storage().await.unwrap();
+    assert!(store.clear_conversations(preview).await.is_err());
+    assert_eq!(status().await, "running");
+    assert_eq!(store.conversation(&id).await.unwrap(), original);
+    sqlx::query("DROP TRIGGER reject_reset")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let preview = store.conversation_storage().await.unwrap();
+    assert!(store.clear_conversations(preview).await.unwrap());
+    assert_eq!(status().await, "cancelled");
+    assert!(store.conversation(&id).await.unwrap().is_none());
+    assert!(store.llm_call_request("call").await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn conversation_storage_rechecks_run_progress_and_shared_cache_owners() {
+    let directory = tempfile::tempdir().unwrap();
+    let url = format!(
+        "sqlite://{}/shared.db?cache=shared",
+        directory.path().display()
+    );
+    let store = Store::connect(&url).await.unwrap();
+    let id = ConversationId::new("shared");
+    let head = store.ensure_conversation(&id).await.unwrap();
+    sqlx::query(
+        "INSERT INTO runs(run_id,conversation_id,base_checkpoint_id,head_checkpoint_id,
+                          run_kind,status,created_at_ms,updated_at_ms)
+         VALUES ('active','shared',?,?,'root','running',1,2)",
+    )
+    .bind(head.0)
+    .bind(head.0)
+    .execute(store.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE conversations SET active_run_id='active'")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let other = Store::connect(&url).await.unwrap();
+    let preview = other.conversation_storage().await.unwrap();
+    assert!(!other.clear_conversations(preview).await.unwrap());
+    other.pool.close().await;
+    store.pool.close().await;
+
+    let restarted = Store::connect(&url).await.unwrap();
+    let preview = restarted.conversation_storage().await.unwrap();
+    let other = Store::connect(&url).await.unwrap();
+    other.begin_provider_call(&"active".into()).await.unwrap();
+    assert!(!restarted.clear_conversations(preview).await.unwrap());
+    let fresh = restarted.conversation_storage().await.unwrap();
+    assert!(!restarted.clear_conversations(fresh).await.unwrap());
+    assert!(other.conversation(&id).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn conversation_storage_seals_only_interrupted_local_traces_on_reset() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("traces.db");
+    let url = format!("sqlite://{}", path.display());
+    let store = fixture(&path).await;
+    let id = ConversationId::new("conversation");
+    let head = store.ensure_conversation(&id).await.unwrap();
+    for (request, conversation, route) in [
+        ("interrupted", "conversation", "local_byok"),
+        ("elsewhere", "other", "local_byok"),
+        ("official", "conversation", "cursor_official"),
+    ] {
+        store
+            .start_cursor_trace_if_detailed(request, Some(conversation), route, None)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO runs(run_id,cursor_request_id,conversation_id,base_checkpoint_id,
+                             head_checkpoint_id,run_kind,status,created_at_ms,updated_at_ms)
+             VALUES (?,?,'conversation',?,?,'root','cancelled',1,2)",
+        )
+        .bind(request)
+        .bind(request)
+        .bind(head.0)
+        .bind(head.0)
+        .execute(store.pool())
+        .await
+        .unwrap();
+    }
+    store
+        .append_cursor_trace_request(
+            "interrupted",
+            "bidi_request",
+            "cursor_client",
+            b"old",
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+    store.pool.close().await;
+
+    let store = Store::connect(&url).await.unwrap();
+    let preview = store.conversation_storage().await.unwrap();
+    assert!(store.cursor_trace_is_open("interrupted").await.unwrap());
+    assert!(store.clear_conversations(preview).await.unwrap());
+    assert!(!store
+        .start_cursor_trace_if_detailed("interrupted", Some("conversation"), "local_byok", None)
+        .await
+        .unwrap());
+    store
+        .append_cursor_trace_request(
+            "interrupted",
+            "bidi_request",
+            "cursor_client",
+            b"new",
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+    let artifacts = store.cursor_trace_artifacts("interrupted").await.unwrap();
+    assert_eq!(artifacts.len(), 1);
+    assert_eq!(artifacts[0].data, b"old");
+    let trace = store.cursor_trace("interrupted").await.unwrap().unwrap();
+    assert_eq!(trace.status, "error");
+    assert!(trace.finished_at_ms.is_some());
+    assert_eq!(
+        store.cursor_trace("trace").await.unwrap().unwrap().status,
+        "completed"
+    );
+    for other in ["elsewhere", "official"] {
+        assert!(store.cursor_trace_is_open(other).await.unwrap());
+    }
+}
+
+#[tokio::test]
+async fn conversation_storage_upgrades_cleanup_indexes_without_rewriting_history() {
+    use sqlx::{migrate::Migrator, sqlite::SqlitePoolOptions};
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!(
+        "sqlite://{}?mode=rwc",
+        dir.path().join("upgrade.db").display()
+    );
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect(&url)
+        .await
+        .unwrap();
+    let all = sqlx::migrate!("./migrations");
+    Migrator {
+        migrations: std::borrow::Cow::Owned(
+            all.iter().filter(|m| m.version <= 33).cloned().collect(),
+        ),
+        ..Migrator::DEFAULT
+    }
+    .run(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql("INSERT INTO conversations(conversation_id,current_checkpoint_id,updated_at_ms) VALUES('existing',1,0);
+        INSERT INTO conversation_checkpoints(checkpoint_id,conversation_id,state_digest,created_at_ms) VALUES(1,'existing',zeroblob(32),0);")
+        .execute(&pool).await.unwrap();
+    pool.close().await;
+    let store = Store::connect(&url).await.unwrap();
+    assert_eq!(
+        store
+            .conversation(&"existing".into())
+            .await
+            .unwrap()
+            .unwrap()
+            .current_checkpoint_id
+            .0,
+        1
+    );
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM sqlite_schema WHERE type='index' AND name IN ('checkpoint_parent','checkpoint_compaction_source','trace_artifact_blob')").fetch_one(store.pool()).await.unwrap(),3);
+    store.pool.close().await;
+}
+
+#[tokio::test]
+async fn conversation_storage_rejects_another_instances_same_size_writes() {
+    let directory = tempfile::tempdir().unwrap();
+    let url = format!("sqlite://{}/shared.db", directory.path().display());
+    let store = Store::connect(&url).await.unwrap();
+    let other = Store::connect(&url).await.unwrap();
+    let id = ConversationId::new("keep");
+    store.ensure_conversation(&id).await.unwrap();
+    other
+        .update_conversation_metadata(&id, Some("old"), false, &[])
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO cursor_worker_tasks(conversation_id,task_key,finished) VALUES('keep','task',0)").execute(other.pool()).await.unwrap();
+    let preview = store.conversation_storage().await.unwrap();
+    other
+        .update_conversation_metadata(&id, Some("new"), false, &[])
+        .await
+        .unwrap();
+    assert!(!store.clear_conversations(preview).await.unwrap());
+    let preview = store.conversation_storage().await.unwrap();
+    sqlx::query("UPDATE cursor_worker_tasks SET finished=1 WHERE task_key='task'")
+        .execute(other.pool())
+        .await
+        .unwrap();
+    assert!(!store.clear_conversations(preview).await.unwrap());
+    assert!(store.conversation(&id).await.unwrap().is_some());
+    assert!(store
+        .clear_conversations(store.conversation_storage().await.unwrap())
+        .await
+        .unwrap());
+}
+
+#[tokio::test]
+async fn conversation_storage_keeps_another_instances_open_trace_link() {
+    let directory = tempfile::tempdir().unwrap();
+    let url = format!("sqlite://{}/other.db", directory.path().display());
+    let owner = Store::connect(&url).await.unwrap();
+    owner.set_detailed_logging(true).await.unwrap();
+    let head = owner.ensure_conversation(&"keep".into()).await.unwrap();
+    assert!(owner
+        .start_cursor_trace_if_detailed("request", Some("keep"), "local_byok", None)
+        .await
+        .unwrap());
+    sqlx::query(
+        "INSERT INTO runs(run_id,cursor_request_id,conversation_id,base_checkpoint_id,
+                         head_checkpoint_id,run_kind,status,created_at_ms,updated_at_ms)
+         VALUES ('run','request','keep',?,?,'root','completed',1,2)",
+    )
+    .bind(head.0)
+    .bind(head.0)
+    .execute(owner.pool())
+    .await
+    .unwrap();
+    let other = Store::connect(&url).await.unwrap();
+    let preview = other.conversation_storage().await.unwrap();
+    assert!(!other.clear_conversations(preview).await.unwrap());
+    assert!(owner.cursor_trace_is_open("request").await.unwrap());
+    assert!(owner.conversation(&"keep".into()).await.unwrap().is_some());
+    owner.finish_cursor_trace("request", None).await.unwrap();
+    let preview = other.conversation_storage().await.unwrap();
+    assert!(other.clear_conversations(preview).await.unwrap());
+}

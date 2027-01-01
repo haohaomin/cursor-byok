@@ -3,6 +3,7 @@
 mod action;
 mod agent_stores;
 mod break_messages;
+mod child_input;
 mod context;
 mod context_projection;
 mod explore;
@@ -17,6 +18,7 @@ mod subagents;
 pub use action::*;
 pub(crate) use break_messages::{compile_injection, compile_user_message_action, RuntimeAction};
 pub(crate) use context::{cache_duplicate_attachments, hydrate_runtime};
+pub(super) use context::{inline_selections, project_replay_selection};
 pub(crate) use context_projection::ContextProjection;
 pub(super) use hooks::normalize_replay_hooks;
 pub use run::*;

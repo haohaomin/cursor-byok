@@ -302,37 +302,64 @@ async fn history_diff_keeps_the_actual_change_when_line_endings_differ() {
 
 #[tokio::test]
 async fn history_diff_shows_both_changes_around_an_oversized_context_line() {
-    let (_directory, store) = fixtures::temp_store().await;
-    let provider = fake_provider::FakeProvider::default();
-    let registry = registry(store.clone(), &provider);
     let context = "未改动".repeat(5000);
     let before = format!("old\n{context}\nold\n");
     let after = format!("new\n{context}\nnew\n");
-    push_edit(&provider, "context", "Write", &after);
+    let diff = two_change_diff(&before, &after).await;
+    assert!(diff.contains("@@ -1 +1 @@\n-old\n+new\n"));
+    assert!(diff.contains("@@ -3 +3 @@\n-old\n+new\n"));
+}
+
+#[tokio::test]
+async fn history_diff_keeps_the_change_immediately_after_a_long_line() {
+    let common = "共同🙂".repeat(4100);
+    let before = format!("{common}旧值{common}\nold\n");
+    let after = format!("{common}新值{common}\nnew\n");
+    let diff = two_change_diff(&before, &after).await;
+    assert!(diff.len() <= 32 * 1024);
+    assert!(diff.starts_with("@@ -1,2 +1,2 @@\n-"));
+    assert!(diff.contains("旧值") && diff.contains("新值"));
+    assert!(diff.contains("\n-old\n+") && diff.ends_with("\n+new\n"));
+}
+
+#[tokio::test]
+async fn history_diff_keeps_a_short_change_after_an_oversized_replacement() {
+    let long = "相同".repeat(6000);
+    let before = format!("{long}旧值{long}\nkeep\nold\n");
+    let after = format!("{long}新值{long}\nkeep\nnew\n");
+    let diff = two_change_diff(&before, &after).await;
+    assert!(diff.len() <= 32 * 1024);
+    assert!(diff.contains("旧值") && diff.contains("新值"));
+    assert!(diff.ends_with("\n@@ -3 +3 @@\n-old\n+new\n"));
+}
+
+async fn two_change_diff(before: &str, after: &str) -> String {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(store.clone(), &provider);
+    push_edit(&provider, "context", "Write", after);
     let (live, state) = run_edit(
         &registry,
         "context",
         None,
         FileReply {
-            before: Some(&before),
-            requested: &after,
-            after: &after,
+            before: Some(before),
+            requested: after,
+            after,
             ..Default::default()
         },
     )
     .await;
-    assert_files(&store, &state, Some(&before), Some(&after)).await;
+    assert_files(&store, &state, Some(before), Some(after)).await;
     assert_eq!(replay(&store, &state).await, live);
     let Some(pb::edit_result::Result::Success(card)) =
         live[0].result.as_ref().unwrap().result.as_ref()
     else {
         panic!("expected edit success")
     };
-    let diff = card.diff_string.as_deref().unwrap();
-    assert!(diff.contains("@@ -1 +1 @@\n-old\n+new\n"));
-    assert!(diff.contains("@@ -3 +3 @@\n-old\n+new\n"));
     assert_eq!((card.lines_added, card.lines_removed), (Some(2), Some(2)));
     assert!(live[0].args.as_ref().unwrap().stream_content.is_none());
+    card.diff_string.clone().unwrap()
 }
 
 #[tokio::test]

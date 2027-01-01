@@ -135,6 +135,7 @@ fn globs(lines: &mut Vec<String>, patterns: &[String]) {
     lines.extend(
         patterns
             .iter()
+            .filter(|glob| !glob.trim().is_empty())
             .map(|glob| format!("<glob>{}</glob>", xml(glob))),
     );
     lines.push("</globs>".into());

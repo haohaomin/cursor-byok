@@ -1,23 +1,43 @@
-//! Render an interrupted execution on its own card without a successful file change.
+//! Finish interrupted previews and dispatched tools on their original Cursor cards.
 use super::{now_ms, task_failure, ToolCompletion};
 use crate::{
     cursor::{
         protocol::proto::agent::v1 as pb,
-        tools::{await_task, codec, compat, edit, send_message, send_to_agent, tool_call_dispatch},
+        tools::{
+            await_task, codec, compat, edit, runtime::McpRoutes, send_message, send_to_agent,
+            tool_call_dispatch,
+        },
     },
     model::{ToolCall, ToolResult},
-    run::interruption::CANCELLED_TOOL_MESSAGE as MESSAGE,
+    Result,
 };
 
-pub(crate) fn cancelled(call: &ToolCall) -> ToolCompletion {
+pub(crate) fn interrupted(
+    call: &ToolCall,
+    dynamic: Option<&pb::McpToolDefinition>,
+    routes: &McpRoutes,
+    message: &str,
+) -> Result<ToolCompletion> {
+    // Use the same precedence as dispatch, including names shared with built-ins.
+    if let Some(definition) = dynamic {
+        return super::dynamic_mcp_failure(call, definition, message.into());
+    }
+    Ok(builtin(call, routes, message))
+}
+
+fn builtin(call: &ToolCall, routes: &McpRoutes, message: &str) -> ToolCompletion {
     use pb::tool_call::Tool;
-    let generic = || compat::failure_with_message(call, MESSAGE.into());
+    let generic = || compat::failure_with_message(call, message.into());
     // Reuse the native error renderers even when arguments are incomplete.
-    match tool_call_dispatch::normalized(&call.name).as_str() {
-        "task" => return task_failure(call, MESSAGE).unwrap_or_else(|_| generic()),
-        "await" => return await_task::validation_failure(call, MESSAGE.into()),
-        "sendmessage" => return send_message::failure(call, MESSAGE.into()),
-        "sendtoagent" => return send_to_agent::failure(call, MESSAGE.into()),
+    let name = tool_call_dispatch::normalized(&call.name);
+    match name.as_str() {
+        "semblesearch" | "semblefindrelated" => {
+            return super::semble(call, now_ms(), Err(message.into())).unwrap_or_else(|_| generic())
+        }
+        "task" => return task_failure(call, message).unwrap_or_else(|_| generic()),
+        "await" => return await_task::validation_failure(call, message.into()),
+        "sendmessage" => return send_message::failure(call, message.into()),
+        "sendtoagent" => return send_to_agent::failure(call, message.into()),
         _ => {}
     }
     let Some(mut tool) = codec::render_tool_call(call, false)
@@ -27,10 +47,102 @@ pub(crate) fn cancelled(call: &ToolCall) -> ToolCompletion {
         return generic();
     };
     match &mut tool {
+        Tool::McpToolCall(entry) if name == "callmcptool" => {
+            // An unfinished preview may not have a route or all required fields.
+            // Keep its rendered arguments when it was never ready for dispatch.
+            if let Ok(args) = codec::mcp_meta_args(call, routes) {
+                entry.args = Some(args);
+            }
+            entry.result = Some(super::mcp::error_result(message.into()));
+        }
+        Tool::McpAuthToolCall(entry) => {
+            entry.result = Some(pb::McpAuthResult {
+                result: Some(pb::mcp_auth_result::Result::Error(pb::McpAuthError {
+                    error: message.into(),
+                })),
+            });
+        }
+        Tool::GetMcpToolsToolCall(entry) => {
+            entry.result = Some(pb::GetMcpToolsAgentResult {
+                result: Some(pb::get_mcp_tools_agent_result::Result::Error(
+                    pb::GetMcpToolsError {
+                        error: message.into(),
+                    },
+                )),
+            });
+        }
+        Tool::ReadMcpResourceToolCall(entry) => {
+            let uri = entry
+                .args
+                .as_ref()
+                .map(|args| args.uri.clone())
+                .unwrap_or_default();
+            entry.result = Some(pb::ReadMcpResourceExecResult {
+                result: Some(pb::read_mcp_resource_exec_result::Result::Error(
+                    pb::ReadMcpResourceError {
+                        uri,
+                        error: message.into(),
+                    },
+                )),
+            });
+        }
+        Tool::WebSearchToolCall(entry) => {
+            entry.result = Some(pb::WebSearchResult {
+                result: Some(pb::web_search_result::Result::Error(pb::WebSearchError {
+                    error: message.into(),
+                })),
+            });
+        }
+        Tool::WebFetchToolCall(entry) => {
+            let url = entry
+                .args
+                .as_ref()
+                .map(|args| args.url.clone())
+                .unwrap_or_default();
+            entry.result = Some(pb::WebFetchResult {
+                result: Some(pb::web_fetch_result::Result::Error(pb::WebFetchError {
+                    url,
+                    error: message.into(),
+                })),
+            });
+        }
+        Tool::AskQuestionToolCall(entry) => {
+            entry.result = Some(pb::AskQuestionResult {
+                result: Some(pb::ask_question_result::Result::Error(
+                    pb::AskQuestionError {
+                        error_message: message.into(),
+                    },
+                )),
+            });
+        }
+        Tool::CreatePlanToolCall(entry) => {
+            entry.result = Some(pb::CreatePlanResult {
+                result: Some(pb::create_plan_result::Result::Error(pb::CreatePlanError {
+                    error: message.into(),
+                })),
+                plan_uri: String::new(),
+            });
+        }
+        Tool::SwitchModeToolCall(entry) => {
+            entry.result = Some(pb::SwitchModeResult {
+                result: Some(pb::switch_mode_result::Result::Error(pb::SwitchModeError {
+                    error: message.into(),
+                })),
+            });
+        }
+        Tool::GenerateImageToolCall(image) => {
+            image.result = Some(pb::GenerateImageResult {
+                result: Some(pb::generate_image_result::Result::Error(
+                    pb::GenerateImageError {
+                        error: message.into(),
+                    },
+                )),
+            });
+        }
         Tool::ReadToolCall(read) => {
             read.result = Some(pb::ReadToolResult {
                 result: Some(pb::read_tool_result::Result::Error(pb::ReadToolError {
-                    error_message: MESSAGE.into(),
+                    error_message: message.into(),
                 })),
             });
         }
@@ -40,7 +152,7 @@ pub(crate) fn cancelled(call: &ToolCall) -> ToolCompletion {
                 .as_ref()
                 .map(|args| args.path.clone())
                 .unwrap_or_default();
-            entry.result = Some(edit::failure(path, MESSAGE));
+            entry.result = Some(edit::failure(path, message));
         }
         Tool::DeleteToolCall(entry) => {
             let path = entry
@@ -51,21 +163,21 @@ pub(crate) fn cancelled(call: &ToolCall) -> ToolCompletion {
             entry.result = Some(pb::DeleteResult {
                 result: Some(pb::delete_result::Result::Error(pb::DeleteError {
                     path,
-                    error: MESSAGE.into(),
+                    error: message.into(),
                 })),
             });
         }
         Tool::GrepToolCall(entry) => {
             entry.result = Some(pb::GrepResult {
                 result: Some(pb::grep_result::Result::Error(pb::GrepError {
-                    error: MESSAGE.into(),
+                    error: message.into(),
                 })),
             });
         }
         Tool::GlobToolCall(entry) => {
             entry.result = Some(pb::GlobToolResult {
                 result: Some(pb::glob_tool_result::Result::Error(pb::GlobToolError {
-                    error: MESSAGE.into(),
+                    error: message.into(),
                 })),
             });
         }
@@ -73,7 +185,7 @@ pub(crate) fn cancelled(call: &ToolCall) -> ToolCompletion {
             entry.result = Some(pb::ReadLintsToolResult {
                 result: Some(pb::read_lints_tool_result::Result::Error(
                     pb::ReadLintsToolError {
-                        error_message: MESSAGE.into(),
+                        error_message: message.into(),
                     },
                 )),
             });
@@ -83,7 +195,7 @@ pub(crate) fn cancelled(call: &ToolCall) -> ToolCompletion {
             shell.result = Some(pb::ShellResult {
                 result: Some(pb::shell_result::Result::Failure(pb::ShellFailure {
                     aborted: true,
-                    stderr: MESSAGE.into(),
+                    stderr: message.into(),
                     ..Default::default()
                 })),
                 ..Default::default()
@@ -96,7 +208,7 @@ pub(crate) fn cancelled(call: &ToolCall) -> ToolCompletion {
         now_ms(),
         ToolResult {
             call_id: call.call_id.clone(),
-            content: MESSAGE.into(),
+            content: message.into(),
             is_error: true,
             image: None,
         },
@@ -105,100 +217,4 @@ pub(crate) fn cancelled(call: &ToolCall) -> ToolCompletion {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use pb::tool_call::Tool;
-
-    fn stop(name: &str) -> ToolCompletion {
-        let arguments = match name {
-            "Await" => serde_json::json!({"task_id":"child"}),
-            "SendToAgent" => serde_json::json!({"agent_id":"worker","message":"Status"}),
-            "SendMessage" => serde_json::json!({"message":"Status"}),
-            _ => serde_json::json!({
-                "path": "/tmp/sample", "file_path": "/tmp/sample", "target_notebook": "/tmp/sample",
-                "prompt": "Review", "description": "Review", "task_id": "child",
-                "command": "printf sample", "offset": 3, "limit": 4
-            }),
-        };
-        let result = cancelled(&ToolCall {
-            index: 0,
-            call_id: "call".into(),
-            model_call_id: "model".into(),
-            name: name.into(),
-            arguments_text: arguments.to_string(),
-            arguments,
-            argument_error: None,
-        });
-        assert_eq!(result.tool_call().tool_call_id.as_deref(), Some("call"));
-        assert!(result.result().is_error);
-        assert_eq!(result.result().content, MESSAGE);
-        assert!(result.file_change.is_none());
-        result
-    }
-
-    #[test]
-    fn cancelled_file_operations_keep_typed_errors_without_recording_changes() {
-        for name in ["Write", "StrReplace", "EditNotebook"] {
-            let Some(Tool::EditToolCall(edit)) = stop(name).tool_call.tool else {
-                panic!("{name}")
-            };
-            assert_eq!(edit.args.unwrap().path, "/tmp/sample");
-            assert!(matches!(
-                edit.result.unwrap().result,
-                Some(pb::edit_result::Result::Error(_))
-            ));
-        }
-        let Some(Tool::DeleteToolCall(delete)) = stop("Delete").tool_call.tool else {
-            panic!()
-        };
-        assert!(matches!(
-            delete.result.unwrap().result,
-            Some(pb::delete_result::Result::Error(_))
-        ));
-        let Some(Tool::ReadToolCall(read)) = stop("Read").tool_call.tool else {
-            panic!()
-        };
-        assert_eq!(read.args.unwrap().offset, Some(3));
-        assert!(matches!(
-            read.result.unwrap().result,
-            Some(pb::read_tool_result::Result::Error(_))
-        ));
-    }
-
-    #[test]
-    fn cancelled_task_shell_and_await_do_not_claim_success_or_start_new_work() {
-        let Some(Tool::TaskToolCall(task)) = stop("Task").tool_call.tool else {
-            panic!()
-        };
-        assert!(matches!(
-            task.result.unwrap().result,
-            Some(pb::task_result::Result::Error(_))
-        ));
-        let Some(Tool::ShellToolCall(shell)) = stop("Bash").tool_call.tool else {
-            panic!()
-        };
-        assert!(
-            matches!(shell.result.unwrap().result, Some(pb::shell_result::Result::Failure(f)) if f.aborted)
-        );
-        assert!(matches!(
-            stop("Await").tool_call.tool,
-            Some(Tool::AwaitToolCall(_))
-        ));
-        assert!(matches!(
-            stop("SendMessage").tool_call.tool,
-            Some(Tool::SendMessageToolCall(_))
-        ));
-        let Some(Tool::SendToAgentToolCall(send)) = stop("SendToAgent").tool_call.tool else {
-            panic!()
-        };
-        assert_eq!(send.args.unwrap().agent_id, "worker");
-        assert!(matches!(
-            send.result.unwrap().result,
-            Some(pb::send_to_agent_result::Result::Error(_))
-        ));
-        assert!(matches!(
-            stop("Unknown").tool_call.tool,
-            Some(Tool::McpToolCall(_))
-        ));
-    }
-}
+mod tests;

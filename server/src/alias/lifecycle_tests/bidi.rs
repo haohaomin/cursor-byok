@@ -326,3 +326,102 @@ async fn review_siblings_can_use_official_and_local_models_under_one_parent() {
     server.abort();
     f.registry.shutdown().await;
 }
+
+#[tokio::test]
+async fn failed_initial_upload_cannot_detach_a_live_official_stream() {
+    let f = Fixture::new(false).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let app = router_with_proxy(
+        f.registry.clone(),
+        CursorProxy::test_upstream(
+            NetworkClients::new(f.store.clone()),
+            listener.local_addr().unwrap(),
+        ),
+        KnowledgeService::with_root(f._directory.path().join("rules")).unwrap(),
+    );
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let (started, ready) = (entered.clone(), release.clone());
+    let upstream = Router::new()
+        .route(
+            PATH,
+            post(move |body: Bytes| {
+                let (started, ready) = (started.clone(), ready.clone());
+                async move {
+                    let req = ai::BidiAppendRequest::decode(body).unwrap();
+                    if req.append_seqno > 0 {
+                        return StatusCode::ACCEPTED;
+                    }
+                    started.notify_one();
+                    if req.request_id.unwrap().request_id == "cancel-upload" {
+                        std::future::pending::<()>().await;
+                    }
+                    ready.notified().await;
+                    StatusCode::SERVICE_UNAVAILABLE
+                }
+            }),
+        )
+        .route(
+            "/agent.v1.AgentService/RunSSE",
+            post(|_: Bytes| async { "response" }),
+        );
+    let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+    for id in ["cancel-upload", "reject-upload"] {
+        let initial = tokio::spawn(app.clone().oneshot(append(id, "official-model")));
+        tokio::time::timeout(Duration::from_secs(5), entered.notified())
+            .await
+            .unwrap();
+        let subscription = Request::post("/agent.v1.AgentService/RunSSE")
+            .body(Body::from(
+                pb::BidiRequestId {
+                    request_id: id.into(),
+                }
+                .encode_to_vec(),
+            ))
+            .unwrap();
+        let stream = app.clone().oneshot(subscription).await.unwrap();
+        assert_eq!(stream.status(), StatusCode::OK);
+        if id == "cancel-upload" {
+            initial.abort();
+            assert!(initial.await.unwrap_err().is_cancelled());
+        } else {
+            release.notify_one();
+            assert_eq!(
+                initial.await.unwrap().unwrap().status(),
+                StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
+
+        let follow_up = ai::BidiAppendRequest {
+            request_id: Some(ai::BidiRequestId {
+                request_id: id.into(),
+            }),
+            append_seqno: 1,
+            data_binary: pb::AgentClientMessage {
+                message: Some(pb::agent_client_message::Message::ClientHeartbeat(
+                    Default::default(),
+                )),
+            }
+            .encode_to_vec(),
+            ..Default::default()
+        };
+        let request = Request::post(PATH)
+            .body(Body::from(follow_up.encode_to_vec()))
+            .unwrap();
+        let response = tokio::time::timeout(Duration::from_secs(3), app.clone().oneshot(request))
+            .await
+            .expect("follow-up lost its active upstream route")
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let conflict = app.clone().oneshot(append(id, &f.alias_id)).await.unwrap();
+        assert_eq!(conflict.status(), StatusCode::BAD_REQUEST, "{id}");
+        drop(stream);
+        assert!(!f.registry.upstream(id));
+        let reused = app.clone().oneshot(append(id, &f.alias_id)).await.unwrap();
+        assert_eq!(reused.status(), StatusCode::OK);
+        assert!(f.registry.local(id).await.is_some());
+    }
+    server.abort();
+    assert!(f.fake.calls.lock().unwrap().is_empty());
+    f.registry.shutdown().await;
+}

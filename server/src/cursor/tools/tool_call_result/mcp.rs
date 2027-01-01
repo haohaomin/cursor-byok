@@ -9,7 +9,7 @@ use crate::{
 
 use super::{now_ms, ToolCompletion};
 
-fn error_result(error: String) -> pb::McpToolResult {
+pub(super) fn error_result(error: String) -> pb::McpToolResult {
     pb::McpToolResult {
         result: Some(pb::mcp_tool_result::Result::Error(pb::McpToolError {
             error,

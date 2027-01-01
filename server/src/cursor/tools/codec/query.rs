@@ -19,65 +19,10 @@ pub fn tool_query(id: u32, call: &ToolCall) -> Result<pb::AgentServerMessage> {
             .map(str::to_string)
     };
     let query = match normalized(&call.name).as_str() {
-        "askquestion" => {
-            let questions = call
-                .arguments
-                .get("questions")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .map(|question| -> Result<_> {
-                    let required = |name: &str| {
-                        question
-                            .get(name)
-                            .and_then(Value::as_str)
-                            .map(str::to_string)
-                            .ok_or_else(|| Error::Protocol(format!("question is missing {name}")))
-                    };
-                    let options = question
-                        .get("options")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .map(|option| -> Result<_> {
-                            let value = |name: &str| {
-                                option
-                                    .get(name)
-                                    .and_then(Value::as_str)
-                                    .map(str::to_string)
-                                    .ok_or_else(|| {
-                                        Error::Protocol(format!(
-                                            "question option is missing {name}"
-                                        ))
-                                    })
-                            };
-                            Ok(pb::ask_question_args::Option {
-                                id: value("id")?,
-                                label: value("label")?,
-                            })
-                        })
-                        .collect::<Result<Vec<_>>>()?;
-                    Ok(pb::ask_question_args::Question {
-                        id: required("id")?,
-                        prompt: required("prompt")?,
-                        options,
-                        allow_multiple: question
-                            .get("allow_multiple")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false),
-                    })
-                })
-                .collect::<Result<Vec<_>>>()?;
-            Query::AskQuestionInteractionQuery(pb::AskQuestionInteractionQuery {
-                args: Some(pb::AskQuestionArgs {
-                    title: optional_string("title").unwrap_or_default(),
-                    questions,
-                    run_async: false,
-                    async_original_tool_call_id: String::new(),
-                }),
-                tool_call_id: call.call_id.clone(),
-            })
-        }
+        "askquestion" => Query::AskQuestionInteractionQuery(pb::AskQuestionInteractionQuery {
+            args: Some(ask_question_args(call)?),
+            tool_call_id: call.call_id.clone(),
+        }),
         "websearch" => Query::WebSearchRequestQuery(pb::WebSearchRequestQuery {
             args: Some(pb::WebSearchArgs {
                 search_term: super::web_search_term(call)?.into(),
@@ -180,6 +125,65 @@ pub fn tool_query(id: u32, call: &ToolCall) -> Result<pb::AgentServerMessage> {
                 query: Some(query),
             },
         )),
+    })
+}
+
+pub(super) fn ask_question_args(call: &ToolCall) -> Result<pb::AskQuestionArgs> {
+    let questions = call
+        .arguments
+        .get("questions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|question| -> Result<_> {
+            let required = |name: &str| {
+                question
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .ok_or_else(|| Error::Protocol(format!("question is missing {name}")))
+            };
+            let options = question
+                .get("options")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|option| -> Result<_> {
+                    let value = |name: &str| {
+                        option
+                            .get(name)
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .ok_or_else(|| {
+                                Error::Protocol(format!("question option is missing {name}"))
+                            })
+                    };
+                    Ok(pb::ask_question_args::Option {
+                        id: value("id")?,
+                        label: value("label")?,
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?;
+            Ok(pb::ask_question_args::Question {
+                id: required("id")?,
+                prompt: required("prompt")?,
+                options,
+                allow_multiple: question
+                    .get("allow_multiple")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(pb::AskQuestionArgs {
+        title: call
+            .arguments
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .into(),
+        questions,
+        ..Default::default()
     })
 }
 

@@ -539,9 +539,167 @@ async fn group_for_test(store: &cursor_server::store::Store, url: &str, name: &s
     store.create_alias(&group).await.unwrap().id
 }
 
+fn custom_proxy(port: u16) -> cursor_server::store::ProxySettingsInput {
+    cursor_server::store::ProxySettingsInput {
+        mode: cursor_server::store::ProxyMode::Custom,
+        address: format!("http://127.0.0.1:{port}"),
+        auth_enabled: false,
+        username: String::new(),
+        password: None,
+    }
+}
+
+#[tokio::test]
+async fn first_response_deadline_after_connect_is_independent_of_the_proxy() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let requests = seen.clone();
+    let app = Router::new().fallback(move |Json(body): Json<Value>| {
+        let requests = requests.clone();
+        async move {
+            let model = body["model"].as_str().unwrap();
+            requests.lock().unwrap().push(model.to_owned());
+            if model == "no-headers" {
+                std::future::pending::<()>().await;
+            }
+            axum::body::Body::from_stream(futures_util::stream::pending::<
+                Result<String, std::io::Error>,
+            >())
+        }
+    });
+    let origin = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (_directory, store) = fixtures::temp_store().await;
+    let control = connectivity_control(store.clone());
+    store
+        .set_alias_settings(&cursor_server::alias::AliasSettings {
+            first_token_timeout_seconds: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    control.set_proxy_settings(custom_proxy(9)).await.unwrap();
+    let slow = group_for_test(&store, &url, "no-headers").await;
+    let ok = group_for_test(&store, &url, "200").await;
+    // Both candidates use the same client pool at the same time.
+    let (a, b) = tokio::join!(
+        control.test_model(&slow, "slow"),
+        control.test_model(&ok, "ok")
+    );
+    for result in [a, b] {
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("first response timed out"), "{error}");
+    }
+    control.set_proxy_settings(custom_proxy(10)).await.unwrap();
+    for group in [slow, ok] {
+        let error = control
+            .test_model(&group, "retry")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("cooling down"), "{error}");
+    }
+    origin.abort();
+    let mut seen = seen.lock().unwrap();
+    seen.sort();
+    assert_eq!(*seen, ["200", "no-headers"]);
+}
+
+#[tokio::test]
+async fn first_response_deadline_preserves_retry_after_across_proxy_changes() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = Router::new().fallback(|| async {
+        let body = axum::body::Body::from_stream(futures_util::stream::pending::<
+            std::result::Result<String, std::io::Error>,
+        >());
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            [("retry-after", "120")],
+            body,
+        )
+    });
+    let origin = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (_directory, store) = fixtures::temp_store().await;
+    let control = connectivity_control(store.clone());
+    let http = group_for_test(&store, &format!("http://{address}"), "limited-http").await;
+    let ws = group_for_test(&store, &format!("ws://{address}"), "limited-ws").await;
+    store
+        .set_alias_settings(&cursor_server::alias::AliasSettings {
+            first_token_timeout_seconds: 1,
+            transient_seconds: 1,
+            rate_limit_seconds: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    control.set_proxy_settings(custom_proxy(9)).await.unwrap();
+    let (a, b) = tokio::join!(
+        control.test_model(&http, "http"),
+        control.test_model(&ws, "ws")
+    );
+    for result in [a, b] {
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("429"), "{error}");
+    }
+    control.set_proxy_settings(custom_proxy(10)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    for group in [http, ws] {
+        let error = control
+            .test_model(&group, "after")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("cooling down"), "{error}");
+    }
+    origin.abort();
+}
+
+#[tokio::test]
+async fn truncated_upgrade_body_preserves_retry_after_across_proxy_changes() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (_directory, store) = fixtures::temp_store().await;
+    let control = connectivity_control(store.clone());
+    let group = group_for_test(&store, &format!("ws://{address}"), "quota").await;
+    store
+        .set_alias_settings(&cursor_server::alias::AliasSettings {
+            transient_seconds: 1,
+            rate_limit_seconds: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    control.set_proxy_settings(custom_proxy(9)).await.unwrap();
+    let peer = async {
+        let (mut tcp, _) = listener.accept().await.unwrap();
+        let mut lines = BufReader::new(&mut tcp).lines();
+        while !lines.next_line().await.unwrap().unwrap().is_empty() {}
+        tcp.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 120\r\nContent-Length: 100\r\n\r\nshort")
+            .await
+            .unwrap();
+    };
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(control.test_model(&group, "before"), peer)
+    })
+    .await
+    .unwrap();
+    let error = result.unwrap_err().to_string();
+    assert!(error.contains("429"), "{error}");
+    drop(listener);
+    control.set_proxy_settings(custom_proxy(10)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let error = control
+        .test_model(&group, "after")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("cooling down"), "{error}");
+}
+
 #[tokio::test]
 async fn proxy_change_preserves_group_cooldowns_from_upstream_responses() {
-    use cursor_server::store::{ProxyMode, ProxySettingsInput};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let app = Router::new().fallback(|Json(body): Json<Value>| async move {
@@ -557,14 +715,7 @@ async fn proxy_change_preserves_group_cooldowns_from_upstream_responses() {
     let control = connectivity_control(store.clone());
     // Explicit proxy settings bypass loopback. Replacing the proxy changes the
     // client pool but must not erase a response already received from the API.
-    let settings = |port| ProxySettingsInput {
-        mode: ProxyMode::Custom,
-        address: format!("http://127.0.0.1:{port}"),
-        auth_enabled: false,
-        username: String::new(),
-        password: None,
-    };
-    control.set_proxy_settings(settings(9)).await.unwrap();
+    control.set_proxy_settings(custom_proxy(9)).await.unwrap();
     let mut groups = Vec::new();
     for code in ["401", "429", "503"] {
         let id = group_for_test(&store, &url, code).await;
@@ -575,7 +726,7 @@ async fn proxy_change_preserves_group_cooldowns_from_upstream_responses() {
         );
         groups.push(id);
     }
-    control.set_proxy_settings(settings(10)).await.unwrap();
+    control.set_proxy_settings(custom_proxy(10)).await.unwrap();
     for id in groups {
         let error = control
             .test_model(&id, "changed")
@@ -612,6 +763,20 @@ fn model_group_rechecks_a_failed_connection_when_the_proxy_changes() {
             let cooling = attempt("still-dead").await.unwrap_err().to_string();
             assert!(cooling.contains("cooling down"), "{cooling}");
 
+            std::env::set_var("ALL_PROXY", &direct);
+            tokio::time::sleep(REFRESH).await;
+            let cooling = attempt("unused-all-proxy").await.unwrap_err().to_string();
+            assert!(cooling.contains("cooling down"), "{cooling}");
+
+            #[cfg(unix)]
+            {
+                // This input is masked by HTTP_PROXY. The failed route is unchanged.
+                std::env::set_var("http_proxy", &direct);
+                tokio::time::sleep(REFRESH).await;
+                let cooling = attempt("shadowed").await.unwrap_err().to_string();
+                assert!(cooling.contains("cooling down"), "{cooling}");
+            }
+
             // No unrelated HTTP request should be needed to refresh the route.
             set_proxy("", "127.0.0.1");
             tokio::time::sleep(REFRESH).await;
@@ -621,11 +786,65 @@ fn model_group_rechecks_a_failed_connection_when_the_proxy_changes() {
 }
 
 #[test]
-fn group_connect_timeout_uses_its_own_deadline_and_route() {
+fn first_group_connection_cools_only_the_proxy_it_used() {
     use proxy::{isolated, set_proxy, REFRESH};
-    if !isolated("group_connect_timeout_uses_its_own_deadline_and_route") {
+    if !isolated("first_group_connection_cools_only_the_proxy_it_used") {
         return;
     }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let (direct, origin) = connectivity_peer("direct").await;
+            let (_directory, store) = fixtures::temp_store().await;
+            let group = group_for_test(&store, &direct, "group").await;
+            let mut input = model_input();
+            input.base_url = format!("{direct}/v1");
+            let ordinary = store.create_model(&input).await.unwrap();
+            let control = connectivity_control(store);
+            let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let proxy = format!("http://{}", closed.local_addr().unwrap());
+            drop(closed);
+            set_proxy("", "127.0.0.1");
+            let warm = control
+                .test_model(&ordinary.model_hash, "warm")
+                .await
+                .unwrap();
+            assert_eq!(warm.output, "direct");
+
+            // The ordinary pool has just checked the route. The group's first
+            // client has its own connection timeout and sees the changed proxy.
+            set_proxy(&proxy, "");
+            let attempt = async |id: &str| control.test_model(&group, id).await;
+            let failure = attempt("dead-proxy").await.unwrap_err().to_string();
+            assert!(failure.contains("error sending request"), "{failure}");
+            let cooling = attempt("same-proxy").await.unwrap_err().to_string();
+            assert!(cooling.contains("cooling down"), "{cooling}");
+            set_proxy("", "127.0.0.1");
+            tokio::time::sleep(REFRESH).await;
+            assert_eq!(attempt("direct-again").await.unwrap().output, "direct");
+            origin.abort();
+        });
+}
+
+#[test]
+fn group_connect_timeout_uses_its_own_deadline_and_route() {
+    if proxy::isolated("group_connect_timeout_uses_its_own_deadline_and_route") {
+        check_stalled_proxy(1, 10, "connection timed out after 1s");
+    }
+}
+
+#[test]
+fn group_first_response_deadline_during_connect_cools_only_that_proxy() {
+    if proxy::isolated("group_first_response_deadline_during_connect_cools_only_that_proxy") {
+        check_stalled_proxy(10, 1, "first response timed out");
+    }
+}
+
+fn check_stalled_proxy(connect: u64, first_response: u64, expected: &str) {
+    use proxy::{set_proxy, REFRESH};
+    use tokio::io::AsyncBufReadExt;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -639,31 +858,50 @@ fn group_connect_timeout_uses_its_own_deadline_and_route() {
             let group = group_for_test(&store, "https://127.0.0.1:9", "connect").await;
             store
                 .set_alias_settings(&cursor_server::alias::AliasSettings {
-                    connect_timeout_seconds: 1,
+                    connect_timeout_seconds: connect,
+                    first_token_timeout_seconds: first_response,
                     ..Default::default()
                 })
                 .await
                 .unwrap();
             let control = connectivity_control(store);
-            let error = control
-                .test_model(&group, "timeout")
+            let accept = async {
+                let (tcp, _) = first.accept().await.unwrap();
+                let mut reader = tokio::io::BufReader::new(tcp);
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                assert!(line.starts_with("CONNECT "), "{line}");
+                reader
+            };
+            let (result, _socket) = tokio::time::timeout(Duration::from_secs(4), async {
+                tokio::join!(control.test_model(&group, "timeout"), accept)
+            })
+            .await
+            .unwrap();
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains(expected), "{error}");
+            let cooling = control
+                .test_model(&group, "same")
                 .await
                 .unwrap_err()
                 .to_string();
-            assert!(error.contains("connection timed out after 1s"), "{error}");
+            assert!(cooling.contains("cooling down"), "{cooling}");
             set_proxy(&format!("http://{}", second.local_addr().unwrap()), "");
             tokio::time::sleep(REFRESH).await;
-            let retry = control.test_model(&group, "retry");
-            let accept = async {
+            let accepted = tokio::spawn(async move {
                 let (tcp, _) = second.accept().await.unwrap();
                 drop(tcp);
-            };
-            let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
-                tokio::join!(retry, accept)
-            })
-            .await
-            .expect("new proxy did not receive the connection");
-            assert!(!result.unwrap_err().to_string().contains("cooling down"));
+            });
+            let error = control
+                .test_model(&group, "retry")
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(!error.contains("cooling down"), "{error}");
+            tokio::time::timeout(Duration::from_secs(3), accepted)
+                .await
+                .expect("new proxy did not receive the connection")
+                .unwrap();
         });
 }
 

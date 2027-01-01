@@ -169,18 +169,26 @@ impl HostContext {
         if !body.is_object() {
             return Err(Error::Protocol("Responses body must be an object".into()));
         }
+        let recorder = invocation.claim_recorder();
         let (client, generation) = self
             .clients
             .websocket_client(
                 INVOCATION_TIMEOUT,
-                invocation.connect_timeout.or(Some(Duration::from_secs(30))),
+                Some(
+                    recorder
+                        .as_ref()
+                        .and_then(|r| r.connection.as_deref())
+                        .unwrap_or(&crate::network::ConnectionAttempt::new(
+                            Duration::from_secs(30),
+                        )),
+                ),
             )
             .await?;
         let deadline = tokio::time::Instant::now() + INVOCATION_TIMEOUT;
         let opened = tokio::select! {
             biased;
             _ = invocation.cancellation.cancelled() => return Err(Error::Cancelled),
-            result = tokio::time::timeout_at(deadline, Lease::open(&client, &config, generation, run, body, invocation.claim_recorder(), &invocation.scope)) => {
+            result = tokio::time::timeout_at(deadline, Lease::open(&client, &config, generation, run, body, recorder, &invocation.scope)) => {
                 result.map_err(|_| Error::Provider("plugin Responses WebSocket timed out".into()))??
             }
         };

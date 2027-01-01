@@ -88,7 +88,7 @@ async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
 ) {
     let socket = accept_hdr_async(stream, |request: &Request, response: Response| {
         assert_eq!(request.headers()["authorization"], "Bearer isolated-key");
-        if request.uri().path() == "/quota" {
+        if matches!(request.uri().path(), "/quota" | "/truncated") {
             let mut response = hudsucker::tokio_tungstenite::tungstenite::http::Response::new(
                 Some("quota-test".into()),
             );
@@ -96,6 +96,11 @@ async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
             response
                 .headers_mut()
                 .insert("retry-after", "37".parse().unwrap());
+            if request.uri().path() == "/truncated" {
+                response
+                    .headers_mut()
+                    .insert("content-length", "100".parse().unwrap());
+            }
             return Err(response);
         }
         Ok(response)
@@ -164,7 +169,6 @@ async fn invocation(
         Arc::new(InvocationState {
             run: Some(run),
             scope: scope.into(),
-            connect_timeout: None,
             cancellation: cancellation.clone(),
             recorder: None,
             recorder_claimed: AtomicBool::new(false),
@@ -332,6 +336,29 @@ async fn responses_preserves_upgrade_errors_and_rejects_undeclared_or_insecure_h
 }
 
 #[tokio::test]
+async fn truncated_upgrade_body_preserves_status_and_headers_for_the_plugin() {
+    let (_directory, host, peer) = fixture().await;
+    invocation(&host, "call", Arc::new(ModelRunState::default()), "account").await;
+    let rejected = host
+        .call(
+            "call",
+            "network.stream.open",
+            params(&peer.url.replace("/responses", "/truncated"), body()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rejected["status"], 429);
+    assert_eq!(rejected["headers"]["retry-after"], "37");
+    assert!(rejected["streamId"].is_null());
+    let body = rejected["body"].as_str().unwrap();
+    assert!(
+        body.contains("could not read upstream error body"),
+        "{body}"
+    );
+    assert!(!body.contains("quota-test"));
+}
+
+#[tokio::test]
 async fn cancelling_a_pending_responses_read_drops_the_socket_and_never_commits() {
     let (_directory, host, mut peer) = fixture().await;
     let cancellation =
@@ -405,7 +432,6 @@ async invoke(input,output,context) {{
                 params,
                 CancellationToken::new(),
                 None,
-                None,
                 Some(run.clone()),
             )
             .await
@@ -451,7 +477,7 @@ async invoke(input,output,context) {{
             "instructions":"test","messages":messages,"tools":[],"reasoning":{"enabled":false,"effort":null},
             "latency":"standard","maxOutputTokens":null,"cacheKey":null
         }
-    }), CancellationToken::new(), None, None, Some(run)).await.unwrap();
+    }), CancellationToken::new(), None, Some(run)).await.unwrap();
     let _ = frame(&mut peer).await;
     drop(pending);
     assert!(matches!(

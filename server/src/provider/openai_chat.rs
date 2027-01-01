@@ -172,8 +172,9 @@ impl Provider for OpenAiChatProvider {
                     tracing::debug!(iteration = loop_iteration, error = %error, "OpenAI Chat SSE event failed");
                     map_sse_error("OpenAI Chat", error)
                 })?;
-                if event.data == "[DONE]" { saw_done_marker = true; break; }
-                let value: Value = serde_json::from_str(&event.data)?;
+                let Some(data) = super::openai_event_data(&event) else { continue };
+                if data == "[DONE]" { saw_done_marker = true; break; }
+                let value: Value = serde_json::from_str(data)?;
                 if let Some(usage) = value.get("usage") {
                     final_usage.update_snapshot(openai_usage(usage));
                 }
@@ -182,10 +183,25 @@ impl Provider for OpenAiChatProvider {
                     Err(error)?;
                 }
                 let Some(choice) = value.get("choices").and_then(Value::as_array).and_then(|values| values.first()) else { continue; };
+                // Some Chat endpoints use an empty string instead of null on
+                // intermediate chunks. Only a real reason can close the stream.
+                let reason = choice.get("finish_reason").and_then(Value::as_str)
+                    .filter(|reason| !reason.trim().is_empty());
+                if reason == Some("error") {
+                    if final_usage != Usage::default() { yield ModelEvent::Usage(final_usage); }
+                    Err(provider_event_error("OpenAI Chat", choice, sent_tools)
+                        .unwrap_or_else(|| Error::Provider("OpenAI Chat stream reported finish_reason=error".into())))?;
+                }
                 let delta = choice.get("delta").unwrap_or(&Value::Null);
                 // Preserve truncation even when a proxy appends a stop. Usage
                 // is collected above, and approval still rejects extra choices.
                 if !require_explicit_completion && finish == Some(FinishReason::Length) {
+                    continue;
+                }
+                // Some gateways put a single empty choice on the usage trailer
+                // instead of choices: []. Its usage was already recorded above.
+                if !require_explicit_completion && finish == Some(FinishReason::ToolUse)
+                    && is_usage_trailer(&value, choice) {
                     continue;
                 }
                 if finish.is_some() && (require_explicit_completion || !tools.is_empty()
@@ -211,14 +227,17 @@ impl Provider for OpenAiChatProvider {
                 if let Some(tool_deltas) = delta.get("tool_calls").and_then(Value::as_array) {
                     for (position, tool) in tool_deltas.iter().enumerate() {
                         let index = tool.get("index").and_then(Value::as_u64).map_or(position, |index| index as usize);
-                        let id = tool.get("id").and_then(Value::as_str);
+                        let id = super::openai_tool_identity("id", tool.get("id"))?;
                         let function = tool.get("function").unwrap_or(&Value::Null);
-                        let name = function.get("name").and_then(Value::as_str);
-                        let arguments = function.get("arguments").and_then(Value::as_str);
+                        if !function.is_null() && !function.is_object() {
+                            Err(Error::Provider("OpenAI Chat tool function must be an object".into()))?;
+                        }
+                        let name = super::openai_tool_identity("name", function.get("name"))?;
+                        let arguments = super::openai_tool_arguments(function.get("arguments"))?;
                         for event in update_chat_tool(index, id, name, arguments, &mut tools)? { yield event; }
                     }
                 }
-                if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
+                if let Some(reason) = reason {
                     if reason == "content_filter" && !tools.is_empty() {
                         Err(Error::ProviderRefusal("OpenAI Chat filtered a tool call".into()))?;
                     }
@@ -441,6 +460,18 @@ fn role_name(role: &Role) -> &'static str {
         Role::Assistant => "assistant",
         Role::Tool => "tool",
     }
+}
+
+fn is_usage_trailer(chunk: &Value, choice: &Value) -> bool {
+    chunk["usage"].is_object()
+        && chunk["choices"].as_array().is_some_and(|v| v.len() == 1)
+        && choice["delta"].as_object().is_some_and(Map::is_empty)
+        && choice["finish_reason"].is_null()
+        && choice.as_object().is_some_and(|fields| {
+            fields
+                .keys()
+                .all(|key| matches!(key.as_str(), "index" | "delta" | "finish_reason"))
+        })
 }
 
 fn map_finish(value: &str, has_tools: bool) -> FinishReason {
