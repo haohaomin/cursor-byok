@@ -2,7 +2,7 @@
 
 ## 结论
 
-真实海外工作机已经完成 My Machines Worker 注册并保持在线，但当前 Cursor 账户方案不允许创建 Cloud Agent 任务。Remote Control 的两条验收链路都没有被执行，因此 #476 继续保持未解决。
+真实海外工作机已经完成 My Machines Worker 注册，随后按临时测试清理流程停止并删除了 Worker。当前 Cursor 账户方案不允许创建 Cloud Agent 任务。Remote Control 的两条验收链路都没有被执行，因此 #476 继续保持未解决。
 
 这次复测证明了工作机配对和登录路径可以走通，不能证明远程任务会把模型请求送入本机 BYOK 路由，也不能证明远程任务会保留所选模型 ID。
 
@@ -33,7 +33,7 @@
    - Worker ID：`72dbdf21-6401-4a89-af9e-b062b70cc1dd`
    - 工作目录：`/home/opc/cursor-byok-remote-control`
    - bridge：`api2direct.cursor.sh`，使用隐私模式桥接
-   - Worker 进程仍在运行，没有收到任务或结束事件
+   - Worker 在清理前持续收到心跳，没有收到任务或结束事件
 
 6. 打开 Cursor 的工作机入口 `https://cursor.com/agents#workerId=72dbdf21-6401-4a89-af9e-b062b70cc1dd`。页面显示“升级以使用云端智能体”，发送按钮为禁用状态，账户方案为 `Free`。
 
@@ -51,4 +51,8 @@
 
 ## 下一步
 
-需要账户具备可创建 Cloud Agent 的方案后，保持同一 Worker 在线，分别执行已有会话续答和新建工作机任务，再记录请求 ID、模型 ID、Worker ID、本机 BYOK 调用和供应商响应摘要。账户升级属于外部账户操作，不在本仓库修复范围内。
+需要账户具备可创建 Cloud Agent 的方案后，重新安装并登录 Worker，再分别执行已有会话续答和新建工作机任务，记录请求 ID、模型 ID、Worker ID、本机 BYOK 调用和供应商响应摘要。账户升级属于外部账户操作，不在本仓库修复范围内。
+
+## 临时环境清理
+
+复测结束后已停止 Worker，并删除远端临时工作区、Cursor CLI 二进制与版本目录、登录凭据、Worker 状态、临时项目索引、安装缓存和 SSH 作业日志。原有 `~/.cursor/cli-config.json` 与既有项目目录保留，远端原有服务未停止，系统内存配置未改动。
