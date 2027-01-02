@@ -77,7 +77,7 @@
 
 ### 海外 ARM64 Linux 验证
 
-在[海外 12 GiB ARM64 主机](history/issues/2027-01-02-arm64-remote-check.md)上用当前 `main` 的 Rust 源码完成首次编译，并运行 `cursor_request_body` 9 项和 `model_connectivity` 18 项，合计 27 项全部通过。该主机为 Oracle Linux 9.8，使用本地模拟服务与合成输入。结果补充跨平台运行证据，不改变真实供应商、桌面 Cursor 或 Remote Control 配对仍待验收的边界。
+在[海外 12 GiB ARM64 主机](history/issues/2027-01-02-arm64-remote-check.md)上用当前 `main` 的 Rust 源码完成首次编译，并运行服务端全库 1,088 项测试，另有 70 项按项目配置忽略，0 项失败。定向的 `cursor_request_body` 9 项和 `model_connectivity` 18 项也全部通过。该主机为 Oracle Linux 9.8，使用本地模拟服务与合成输入。结果补充跨平台运行证据，不改变真实供应商、桌面 Cursor 或 Remote Control 配对仍待验收的边界。
 
 ## 升级前须知
 
